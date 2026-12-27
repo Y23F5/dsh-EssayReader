@@ -53,6 +53,7 @@ export async function send(
     if (models.pending) throw Error('正在切换模型，请稍后再试。')
     if (models.routable === false) throw Error('当前模型不可用，请选择其他模型。')
     signal.throwIfAborted()
+    const first = state.blank && !ctx.sessions.list.getSnapshot().byId[id]?.title ? readQuestion(text) : undefined
     const receipt = session.beginSubmission({
       mode: 'queue',
       text,
@@ -77,6 +78,14 @@ export async function send(
     } catch (e) {
       receipt.abandon()
       throw e
+    }
+    // The default title comes from the first line, which is a materials header here.
+    if (first?.refs.length) {
+      const title = Array.from(first.question.trim().replace(/\s+/g, ' ')).slice(0, 60).join('')
+      const current = ctx.sessions.list.getSnapshot().byId[id]?.title
+      if (title && (!current || current.startsWith('> 备注 · 材料 '))) {
+        await session.rename(title).catch(() => undefined)
+      }
     }
   })
 }
