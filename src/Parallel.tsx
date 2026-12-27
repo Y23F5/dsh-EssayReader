@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
 import type { PDFDocumentProxy } from 'pdfjs-dist'
@@ -40,8 +40,23 @@ export function Parallel({ctx,paper,page,doc,locate,ask,edit,selected}:Props) {
     else paragraphs(doc,page).then(items=>{if(active)show(items)}).catch(e=>tell(String(e)))
     return ()=>{active=false}
   },[doc,page,selected])
-  const id=(a:Anchor)=>a.page+'-'+JSON.stringify(a.boxes[0])+'-'+a.text.length
-  const lookup=(a:Anchor)=>paper.translations.find(t=>t.key===id(a) && t.original===a.text)
+  const byPage=useMemo(()=>{
+    const index=new Map<number, Translation[]>()
+    for(const t of paper.translations) {
+      const entries=index.get(t.source.page)??[]
+      entries.push(t)
+      index.set(t.source.page,entries)
+    }
+    return index
+  },[paper.translations])
+  function lookup(a:Anchor) {
+    const start=a.boxes[0]!
+    return byPage.get(a.page)?.find(t=>{
+      const b=t.source.boxes[0]!
+      return b && t.source.text===a.text && Math.abs(b.x-start.x)<.004 && Math.abs(b.y-start.y)<.004
+    })
+  }
+  const saved = selected ? [] : (byPage.get(page)??[]).filter(t=>!rows.some(a=>lookup(a)===t))
   const missing=rows.filter(a=>!lookup(a))
   async function run(items:Anchor[],end=page) {
     if (busy || !model) return
@@ -59,7 +74,7 @@ export function Parallel({ctx,paper,page,doc,locate,ask,edit,selected}:Props) {
           body:JSON.stringify({...model,lines:group.map(a=>a.text)}),signal:controller.signal})
         const text:string[]=await response.json()
         controller.signal.throwIfAborted()
-        const values:Translation[]=group.map((a,k)=>({key:id(a),original:a.text,model:model.label,
+        const values:Translation[]=group.map((a,k)=>({key:lookup(a)?.key??crypto.randomUUID(),source:a,model:model.label,
           text:text[k]!,personal:lookup(a)?.personal}))
           await edit({kind:'translations',values})
         }
@@ -87,12 +102,22 @@ export function Parallel({ctx,paper,page,doc,locate,ask,edit,selected}:Props) {
     {status && <div className="er-hint" role="status">{status}</div>}
     <div className="er-pairs" ref={list}>
       {!rows.length && <div className="er-hint">当前页缺少可选文字时，可用框选提问。</div>}
+      {!!saved.length && <details className="er-fragments">
+        <summary>本页选段译文 · {saved.length}</summary>
+        {saved.map(t=><article key={t.key} className="er-pair">
+          <p>{t.personal||t.text}</p><div className="er-en">{t.source.text}</div>
+          <div className="er-row">
+            <button onClick={()=>locate(t.source)}>定位原文</button>
+            <button onClick={()=>ask([t.source])}>提问</button>
+          </div>
+        </article>)}
+      </details>}
       {rows.map((a,i)=>{
         const t=lookup(a)
-        return <article key={id(a)+i} className="er-pair">
+        return <article key={a.page+'-'+i} className="er-pair">
           {t && <p>{t.personal||t.text}</p>}
           <div className="er-en">{a.text}</div>
-          {pending?.key===id(a) && t && <form onSubmit={e=>{
+          {pending && t && pending.key===t.key && <form onSubmit={e=>{
             e.preventDefault()
             void edit({kind:'translations',values:[{...t,personal:pending.value.trim()||undefined}]})
             change(undefined)

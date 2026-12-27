@@ -21,7 +21,7 @@ const anchor = z.object({ page,text:z.string().min(1),boxes:z.array(box),image:z
 const mark = anchor.extend({ id:z.uuid(),color:z.enum(['gold','mint','blue','rose']),note:z.string(),question:z.boolean() })
 const source = anchor.extend({id:z.string().regex(/^R[0-9]+$/)})
 const pin = z.object({id:z.uuid(),session:z.string(),turn:z.int(),text:z.string(),refs:z.array(z.string())})
-const translation = z.object({key:z.string(),original:z.string(),model:z.string(),text:z.string(),personal:z.string().optional()})
+const translation = z.object({key:z.string(),source:anchor,model:z.string(),text:z.string(),personal:z.string().optional()})
 const paper = z.object({ id, title, author: z.string().max(2048), pages: page, touched: z.int(), place, marks:z.array(mark).default([]),
   translations:z.array(translation).default([]),sessions:z.array(z.string()).default([]),sources:z.array(source).default([]),pins:z.array(pin).default([]) })
 const patch = z.object({ id, change: z.discriminatedUnion('kind', [

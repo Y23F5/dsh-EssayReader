@@ -94,6 +94,7 @@ body:has(.er-root) > .hiddenCanvasElement[lang]{display:none}
 .er-pairs{min-height:0;overflow:auto;user-select:text}
 .er-pair{padding:16px 18px;border-bottom:1px solid var(--er-border);overflow-wrap:anywhere}
 .er-pair p{font-size:15px;line-height:1.8;white-space:pre-wrap;margin:0 0 10px}
+.er-fragments summary{cursor:pointer;padding:10px 18px;color:var(--er-accent);border-bottom:1px solid var(--er-border)}
 .er-en{font:16px/1.5 Georgia,serif}
 .er-pair p+.er-en{color:var(--er-muted);font-size:14px;border-left:2px solid var(--er-border);padding-left:10px}
 .er-pair .er-row{margin:7px 0 0 -8px}

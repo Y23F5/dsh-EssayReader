@@ -5,7 +5,7 @@ export type Anchor = { page:number; text:string; boxes:Box[]; image?:boolean }
 export type Mark = Anchor & { id:string; color:'gold'|'mint'|'rose'|'blue'; note:string; question:boolean }
 export type Source = Anchor & { id:string }
 export type Pin = { id:string; session:string; turn:number; text:string; refs:string[] }
-export type Translation = {key:string;original:string;model:string;text:string;personal?:string}
+export type Translation = {key:string;source:Anchor;model:string;text:string;personal?:string}
 export type Paper = {
   id: string
   title: string
