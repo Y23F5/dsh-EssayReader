@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { PDFDocumentProxy } from 'pdfjs-dist'
-import type { Anchor, Box } from './document.ts'
+import type { Anchor, Box, Mark } from './document.ts'
 import { sentences, sourceOf, type Sentence } from './sentences.ts'
 
 export type Match = { row: Sentence; from: 'pdf' | 'translation' | 'step' }
@@ -126,6 +126,14 @@ export function useReading(
   function anchor(row: Sentence) {
     return sourceOf(exact(row))
   }
+  function markFor(row: Sentence, marks: Mark[]) {
+    const local = exact(row)
+    return marks.find((m) => {
+      const area =
+        m.page === row.page ? local : row.other?.anchor.page === m.page ? row.other.anchor : undefined
+      return area && m.boxes.some((box) => area.boxes.some((b) => overlaps(box, b)))
+    })
+  }
   function point(row: Sentence | undefined, from: Match['from']) {
     if (!enabled || lock) return
     setHover((old) =>
@@ -166,6 +174,7 @@ export function useReading(
     measure,
     hit,
     anchor,
+    markFor,
     point,
     click,
     clear,

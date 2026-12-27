@@ -196,17 +196,35 @@ export function Pages({
   }, [jump, pdf, !!width])
   const match = reading.focus
   useLayoutEffect(() => {
-    if (!match || match.from === 'pdf') return
+    if (!match || (match.from === 'pdf' && !reading.lock)) return
     const root = scroll.current!
-    const elem = root.children[match.row.page - 1] as HTMLElement
-    const box = reading.anchor(match.row).boxes[0]
-    if (!elem || !box) return
-    const top = elem.offsetTop + box.y * elem.offsetHeight,
-      left = elem.offsetLeft + box.x * elem.offsetWidth
-    if (top < root.scrollTop + 8 || top + box.h * elem.offsetHeight > root.scrollTop + root.clientHeight - 8)
-      root.scrollTop = top - root.clientHeight * 0.32
-    if (left < root.scrollLeft || left + box.w * elem.offsetWidth > root.scrollLeft + root.clientWidth)
-      root.scrollLeft = left - root.clientWidth * 0.2
+    const row = match.row
+    const elem = root.children[row.page - 1] as HTMLElement
+    if (!elem) return
+    const boxes = reading.anchor(row).boxes
+    const first = boxes[0]
+    if (!first) return
+    const frame = { top: Infinity, left: Infinity, bottom: -Infinity, right: -Infinity }
+    for (const box of boxes) {
+      frame.top = Math.min(frame.top, elem.offsetTop + box.y * elem.offsetHeight)
+      frame.bottom = Math.max(frame.bottom, elem.offsetTop + (box.y + box.h) * elem.offsetHeight)
+      frame.left = Math.min(frame.left, elem.offsetLeft + box.x * elem.offsetWidth)
+      frame.right = Math.max(frame.right, elem.offsetLeft + (box.x + box.w) * elem.offsetWidth)
+    }
+    if (frame.top < root.scrollTop + 8 || frame.bottom > root.scrollTop + root.clientHeight - 8) {
+      const room = root.clientHeight - (frame.bottom - frame.top)
+      root.scrollTop =
+        room > 0
+          ? frame.top - room * 0.33
+          : elem.offsetTop + first.y * elem.offsetHeight - root.clientHeight * 0.25
+    }
+    if (frame.left < root.scrollLeft + 4 || frame.right > root.scrollLeft + root.clientWidth - 4) {
+      const room = root.clientWidth - (frame.right - frame.left)
+      root.scrollLeft =
+        room > 0
+          ? frame.left - room / 2
+          : elem.offsetLeft + first.x * elem.offsetWidth - root.clientWidth * 0.12
+    }
   }, [match, zoom, width])
   function sentenceAt(target: EventTarget, x: number, y: number) {
     const el = (target as HTMLElement).closest<HTMLElement>('.er-page')
@@ -278,8 +296,8 @@ export function Pages({
             m.boxes.some((b) => x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h),
         )
         const sentence = sentenceAt(e.target, e.clientX, e.clientY)
-        if (mark) edit(mark)
-        else if (sentence) reading.click(sentence, 'pdf')
+        if (sentence) reading.click(sentence, 'pdf')
+        else if (mark) edit(mark)
         else if (reading.enabled) reading.clear()
       }}
     >

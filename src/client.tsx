@@ -451,6 +451,8 @@ function Reader({
           <Parallel
             ctx={ctx}
             reading={reading}
+            markSentence={(a) => edit({ kind: 'mark', value: mark(a) })}
+            openMark={note}
             paper={paper}
             page={reading.displayPage}
             doc={doc}

@@ -2,7 +2,7 @@ import { useLayoutEffect, useEffect, useMemo, useRef, useState } from 'react'
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
 import type { PDFDocumentProxy } from 'pdfjs-dist'
-import type { Anchor, Change, Paper, Translation } from './document.ts'
+import type { Anchor, Change, Paper, Translation, Mark } from './document.ts'
 import { sentences, sourceOf, type Sentence } from './sentences.ts'
 import type { Reading } from './reading.ts'
 import type { Line } from './alignment.ts'
@@ -17,11 +17,26 @@ type Props = {
   locate: (a: Anchor) => void
   ask: (a: Anchor[]) => void
   edit: (change: Change) => Promise<void>
+  markSentence: (a: Anchor) => Promise<void>
+  openMark: (m: Mark) => void
   reading: Reading
   whole: () => void
   selected?: Anchor[]
 }
-export function Parallel({ ctx, paper, page, doc, locate, ask, edit, selected, reading, whole }: Props) {
+export function Parallel({
+  ctx,
+  paper,
+  page,
+  doc,
+  locate,
+  ask,
+  edit,
+  selected,
+  reading,
+  whole,
+  markSentence,
+  openMark,
+}: Props) {
   const { rows, focus, lock } = reading
   const [bilingual, toggle] = useState(false)
   const [scope, expand] = useState(false)
@@ -70,7 +85,7 @@ export function Parallel({ ctx, paper, page, doc, locate, ask, edit, selected, r
       frame = root.getBoundingClientRect()
     if (box.top < frame.top + 12 || box.bottom > frame.bottom - 12)
       root.scrollTop += box.top - frame.top - frame.height * 0.3
-  }, [focus, rows, bilingual, pending?.key])
+  }, [focus, rows, bilingual, pending?.key, paper.translations])
   const records = useMemo(() => new Map(paper.translations.map((t) => [t.key, t])), [paper.translations])
   const lookup = (s: Sentence) =>
     records.get(s.key)?.source.text === s.text ? records.get(s.key) : undefined
@@ -140,7 +155,12 @@ export function Parallel({ ctx, paper, page, doc, locate, ask, edit, selected, r
     }
   }
 
+  const marked = useMemo(
+    () => new Map(rows.map((row) => [row.key, reading.markFor(row, paper.marks)])),
+    [paper.marks, rows, reading.visible],
+  )
   const active = rows.find((s) => s.key === lock?.row.key)
+  const mark = active && marked.get(active.key)
   const value = active && lookup(active)
   const done = content.length - missing.length
   const groups: Sentence[][] = []
@@ -172,6 +192,7 @@ export function Parallel({ ctx, paper, page, doc, locate, ask, edit, selected, r
           role="button"
           tabIndex={0}
           data-sentence={row.key}
+          data-color={marked.get(row.key)?.color}
           data-kind={row.kind}
           data-active={here}
           aria-pressed={lock?.row.key === row.key}
@@ -337,6 +358,13 @@ export function Parallel({ ctx, paper, page, doc, locate, ask, edit, selected, r
                 >
                   改译
                 </button>
+              )}
+              {mark ? (
+                <button title={mark.note || '调整颜色、备注或待问'} onClick={() => openMark(mark)}>
+                  批注
+                </button>
+              ) : (
+                <button onClick={() => void markSentence(reading.anchor(active))}>划线</button>
               )}
               <button onClick={() => ask([reading.anchor(active)])}>提问</button>
               <button title="原文定位" onClick={() => locate(reading.anchor(active))}>
