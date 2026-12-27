@@ -13,7 +13,7 @@ export interface ReaderChatProps {
   title: string
   sessionId?: string
   sessionIds: string[]
-  onSession: (sessionId: string) => void
+  onSession: (sessionId: string) => Promise<void>
   references: Reference[]
   prepare:()=>Promise<{name:string;url:string}[]>
   onSent: (sessionId: string) => void
@@ -81,7 +81,7 @@ export function ReaderChat({ ctx, title, sessionId, sessionIds, onSession, refer
     try {
       const created = await createSession(ctx, id)
       setChoose(model ? created : undefined)
-      onSession(created)
+      await onSession(created)
       if (!model) field.current?.focus()
     } catch (e) { report(message(e)) }
     finally { setBusy(undefined) }
@@ -95,7 +95,7 @@ export function ReaderChat({ ctx, title, sessionId, sessionIds, onSession, refer
     setBusy('send')
     try {
       const next = id ?? await createSession(ctx)
-      if (!id) onSession(next)
+      if (!id) await onSession(next)
       controller.signal.throwIfAborted()
       atBottom.current = true
       const images = await prepare()

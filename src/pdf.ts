@@ -14,8 +14,10 @@ export async function request(path: string, init: RequestInit = {}) {
   return res
 }
 export const list = async (): Promise<Paper[]> => (await request('papers')).json()
-export const save = async (id: string, change: Change): Promise<Paper> =>
-  (await request('papers',{ method:'POST', body:JSON.stringify({ id, change }), headers:{ 'Content-Type':'application/json' } })).json()
+export const links = async ():Promise<Pick<Paper,'id'|'title'|'sessions'>[]> => (await request('links')).json()
+export async function save(id:string,change:Change) {
+  await request('papers',{method:'POST',body:JSON.stringify({id,change}),headers:{'Content-Type':'application/json'}})
+}
 
 class Resources {
   async fetch({kind,filename}: {kind:string;filename:string}) {

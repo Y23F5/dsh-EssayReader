@@ -5,7 +5,7 @@ import type { ChatNode } from '@deepseek-ai/dsh-client-ui-chat/client'
 import { Button } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { type Paper } from './document.ts'
 import { readQuestion } from './dsh/turns.ts'
-import { list } from './pdf.ts'
+import { links } from './pdf.ts'
 
 export type Destination = {id:string;session:string;turn:number;source?:string}
 type Link = { id:string; title:string }
@@ -38,6 +38,6 @@ export function installReturn(ctx:Context, open:(dest:Destination)=>void) {
   ctx.slots.inject('conversation.chat.turnTail',()=>ctx.slots.register(
     {name:'conversation.chat.turnTail',id:'essayReader'},
     ({sessionId,turn})=><LinkBack session={sessionId} turn={turn.turn}/>))
-  void list().then(papers=>papers.forEach(p=>p.sessions.forEach(id=>connect(id,p)))).catch(()=>{})
+  void links().then(papers=>papers.forEach(p=>p.sessions.forEach(id=>connect(id,p)))).catch(()=>{})
   return connect
 }

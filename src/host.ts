@@ -58,6 +58,10 @@ export async function apply(ctx: Context) {
       path: route + path, methods, requestBody: 'buffered', fetch,
     }), 'Essay Reader ' + path)
   }
+  serve('links',['GET'],async()=>{
+    await pending
+    return Response.json(Array.from(papers.entries(),([,p])=>({id:p.id,title:p.title,sessions:p.sessions})))
+  })
   serve('papers', ['GET', 'POST'], async req => {
     if (req.method === 'GET') {
       await pending
@@ -75,7 +79,7 @@ export async function apply(ctx: Context) {
       })) return new Response(null,{status:409})
       const next = { ...update(current, change), touched: Date.now() }
       await papers.put(id, next)
-      return Response.json(next)
+      return new Response(null,{status:204})
     })
   })
   serve('pdf', ['GET','POST'], async req => {

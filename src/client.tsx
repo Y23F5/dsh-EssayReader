@@ -55,13 +55,19 @@ function Library({initial,remember,ctx,destination,connect}:{
   const queue = useRef(Promise.resolve())
   useEffect(() => { list().then(set).catch(e=>report(String(e))) },[])
   const paper = papers?.find(p=>p.id === id)
+  useEffect(()=>{
+    if(paper && destination?.id===paper.id) remember(paper.id)
+  },[paper?.id,destination])
   function select(value:string) { remember(value); choose(value) }
   function edit(change:Change) {
     if (!paper) return Promise.resolve()
     const {id} = paper
-    if (change.kind==='thread') connect(change.session,paper)
-    set(old=>old?.map(p=>p.id === id ? {...update(p,change), touched:Date.now()} : p))
-    const result = queue.current.then(()=>save(id,change)).then(()=>{})
+    const result = queue.current.then(async()=>{
+      await save(id,change)
+      if (change.kind==='thread') connect(change.session,paper)
+      if (change.kind==='title') paper.sessions.forEach(session=>connect(session,{...paper,title:change.title}))
+      set(old=>old?.map(p=>p.id === id ? {...update(p,change), touched:Date.now()} : p))
+    })
     queue.current = result.catch(e=>report(String(e)))
     return result
   }
