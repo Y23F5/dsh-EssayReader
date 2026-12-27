@@ -1,0 +1,7 @@
+node_modules/
+dist/
+output/
+*.tgz
+*.tsbuildinfo
+.env*
+*.log

@@ -1,0 +1,78 @@
+{
+  "name": "dsh-essay-reader",
+  "version": "0.1.0",
+  "private": true,
+  "displayName": "论文阅读",
+  "description": "在 DeepSeek Harness 中阅读 PDF、批注与讨论论文",
+  "license": "UNLICENSED",
+  "engines": {
+    "dsh": ">=0.3.0-rc.5 <0.4.0"
+  },
+  "type": "module",
+  "main": "./dist/host.js",
+  "exports": {
+    ".": "./dist/host.js",
+    "./client": "./dist/client.js",
+    "./package.json": "./package.json",
+    "./cordis.patch.yml": "./cordis.patch.yml"
+  },
+  "files": [
+    "dist",
+    "cordis.patch.yml"
+  ],
+  "dsh": {
+    "manifestVersion": 1,
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-layout",
+        "@deepseek-ai/dsh-client-ui-sidebar",
+        "@deepseek-ai/dsh-client-ui-primitives"
+      ]
+    }
+  },
+  "scripts": {
+    "build": "tsc --noEmit && node scripts/build.mjs",
+    "prepack": "npm run build"
+  },
+  "devDependencies": {
+    "@deepseek-ai/cordis": "4.2.1",
+    "@deepseek-ai/dsh-client-ui-layout": "0.3.0-rc.5",
+    "@deepseek-ai/dsh-client-ui-sidebar": "0.3.0-rc.5",
+    "@deepseek-ai/dsh-client-ui-primitives": "0.3.0-rc.5",
+    "@deepseek-ai/dsh-client-ui-slots": "0.3.0-rc.5",
+    "@deepseek-ai/dsh-client-connection": "0.3.0-rc.5",
+    "@deepseek-ai/dsh-storage-domain": "0.3.0-rc.5",
+    "@deepseek-ai/dsh-home-paths": "0.3.0-rc.5",
+    "@types/node": "24.9.2",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "zod": "4.6.6",
+    "typescript": "6.0.3",
+    "esbuild": "0.28.2",
+    "pdfjs-dist": "5.6.205",
+    "@deepseek-ai/dsh-agent": "0.3.0-rc.5",
+    "@deepseek-ai/dsh-llm": "0.3.0-rc.5",
+    "@deepseek-ai/dsh-session": "0.3.0-rc.5",
+    "@deepseek-ai/dsh-api-remotes": "0.3.0-rc.5",
+    "@deepseek-ai/dsh-api-session-controller": "0.3.0-rc.5",
+    "@deepseek-ai/dsh-api-workspace-controller": "0.3.0-rc.5",
+    "@deepseek-ai/dsh-client-ui-model-selection": "0.3.0-rc.5",
+    "@deepseek-ai/dsh-client-ui-session": "0.3.0-rc.5",
+    "@deepseek-ai/dsh-client-ui-conversation": "0.3.0-rc.5",
+    "@deepseek-ai/dsh-client-ui-chat": "0.3.0-rc.5",
+    "@deepseek-ai/dsh-client-ui-renderer": "0.3.0-rc.5",
+    "@deepseek-ai/dsh-client-ui-workspace": "0.3.0-rc.5",
+    "@deepseek-ai/dsh-util-values": "0.3.0-rc.5",
+    "@deepseek-ai/dsh-typert-protocol": "0.3.0-rc.5",
+    "@deepseek-ai/dsh-client-store": "0.3.0-rc.5",
+    "@deepseek-ai/dsh-brand": "0.3.0-rc.5",
+    "@deepseek-ai/dsh-api-settings-controller": "0.3.0-rc.5",
+    "@deepseek-ai/dsh-permission-presets": "0.3.0-rc.5"
+  }
+}

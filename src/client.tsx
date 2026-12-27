@@ -1,0 +1,130 @@
+import type { Context } from '@deepseek-ai/cordis'
+import type { MainPanelId } from '@deepseek-ai/dsh-client-ui-layout/client'
+import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
+import type {} from '@deepseek-ai/dsh-client-ui-sidebar/client'
+import { useState, useEffect, useRef } from 'react'
+import { type Change, type Paper, update } from './document.ts'
+import { list, importPDF, save, release } from './pdf.ts'
+import { Pages, type Jump } from './Pages.tsx'
+import css from './reader.css'
+
+export const name = 'essayReader'
+export const inject = ['slots', 'layout']
+const panel = 'essay-reader' as MainPanelId
+function Book({size = 18}: {size?:number}) {
+  return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinejoin="round">
+    <path d="M12 6Q8 3 2 5v14q5-2 10 1 5-3 10-1V5q-6-2-10 1v14"/>
+  </svg>
+}
+export function apply(ctx:Context) {
+  let current = ''
+  ctx.effect(() => {
+    const style = document.createElement('style')
+    style.textContent = css
+    document.head.append(style)
+    return () => { style.remove(); release() }
+  },'Reader styles')
+  ctx.slots.inject('sidebar.panellist', () => ctx.slots.register(
+    { name:'sidebar.panellist',id:panel,label:'论文阅读',order:6 }, ({size}) => <Book size={size}/>))
+  ctx.slots.inject('main', () => ctx.slots.register(
+    { name:'main',key:panel }, () => <Library initial={current} remember={id => current=id}/>))
+}
+
+type Edit = (op:Change)=>void
+function Library({initial,remember}:{initial:string;remember:(id:string)=>void}) {
+  const [papers, set] = useState<Paper[]>()
+  const [id, choose] = useState(initial)
+  const [filter, search] = useState('')
+  const [error, report] = useState('')
+  const [progress, setProgress] = useState('')
+  const input = useRef<HTMLInputElement>(null)
+  const queue = useRef(Promise.resolve())
+  useEffect(() => { list().then(set).catch(e=>report(String(e))) },[])
+  const paper = papers?.find(p=>p.id === id)
+  function select(value:string) { remember(value); choose(value) }
+  function edit(change:Change) {
+    if (!paper) return
+    const {id} = paper
+    set(old=>old?.map(p=>p.id === id ? {...update(p,change), touched:Date.now()} : p))
+    queue.current = queue.current.then(()=>save(id,change)).then(()=>{}).catch(e=>report(String(e)))
+  }
+  async function add(files:File[]) {
+    if (!files.length || progress) return
+    const errors:string[] = []
+    for (const file of files) {
+      setProgress(file.name)
+      try {
+        const doc = await importPDF(file)
+        set(old => [doc,...(old ?? []).filter(p=>p.id!==doc.id)])
+        if (files.length === 1) select(doc.id)
+      } catch(e) { errors.push(file.name + ' · ' + String(e)) }
+    }
+    setProgress('')
+    report(errors.join(' · '))
+  }
+  const items = papers?.filter(p=>(p.title + ' ' + p.author).toLowerCase().includes(filter.trim().toLowerCase()))
+    .sort((a,b)=>b.touched-a.touched)
+  return <section className="er-root" onDragOver={e=>e.preventDefault()} onDrop={e=>{
+    e.preventDefault()
+    if (!paper && papers) void add([...e.dataTransfer.files])
+  }}>
+    {error && <div className="er-error" role="alert">{error}<button onClick={()=>report('')}>关闭</button></div>}
+    {paper ? <Reader key={id} paper={paper} edit={edit} back={()=>select('')}/> : <>
+      <header className="er-bar"><strong>论文阅读</strong>
+        <input className="er-search" type="search" aria-label="搜索论文" placeholder="搜索标题或作者" value={filter} onChange={e=>search(e.target.value)}/>
+        <input hidden ref={input} type="file" multiple accept=".pdf,application/pdf" onChange={e=>{
+          void add([...e.target.files!]); e.target.value=''
+        }}/>
+        <button className="er-primary" disabled={!!progress || !papers} onClick={()=>input.current?.click()}>＋ 导入 PDF</button>
+      </header>
+      {progress && <div className="er-progress">正在导入 {progress}</div>}
+      <div className="er-library">
+        {!papers ? '正在读取…' : !papers.length ? <div className="er-empty">
+          <Book size={40}/><h2>把论文拖到这里</h2><span>也可以从本机选择一份或多份 PDF</span>
+          <button disabled={!!progress} onClick={()=>input.current?.click()}>选择文件</button>
+        </div> : !items?.length ? '未找到相关论文' : <>
+          <div className="er-label">文献库 · {items.length} 篇</div>
+          {items.map(p=><button key={p.id} className="er-entry" onClick={()=>select(p.id)}>
+            <Book size={23}/><div><strong>{p.title}</strong>
+              <small>{p.author || 'PDF'}　·　{p.pages} 页</small></div>
+            <span>第 {p.place.page} 页</span></button>)}
+        </>}
+      </div>
+    </>}
+  </section>
+}
+
+function Reader({paper,edit,back}:{paper:Paper;edit:Edit;back:()=>void}) {
+  const [page, turn] = useState(paper.place.page)
+  const [jump, go] = useState<Jump>()
+  const [zoom, scale] = useState(paper.place.zoom)
+  const [title, rename] = useState<string>()
+  function move(n:number) { go({page:Math.min(Math.max(1,n),paper.pages)}) }
+  function changeZoom(n:number) {
+    scale(n)
+    edit({kind:'position',place:{...paper.place,zoom:n}})
+  }
+  return <>
+    <header className="er-bar">
+      <button onClick={back}>‹ 文献库</button>
+      {title === undefined ? <button className="er-title" title={paper.title + ' · 点击改名'} onClick={()=>rename(paper.title)}>{paper.title}</button>
+        : <input className="er-title" aria-label="论文标题" autoFocus value={title} maxLength={512} onChange={e=>rename(e.target.value)}
+          onBlur={()=>{if(title.trim()) edit({kind:'title',title:title.trim()}); rename(undefined)}}
+          onKeyDown={e=>{if (e.key==='Escape') rename(undefined); if (e.key==='Enter') e.currentTarget.blur()}}/>}
+      <button title="上一页" disabled={page===1} onClick={()=>move(page-1)}>‹</button>
+      <input key={page} className="er-page-input" type="number" min={1} max={paper.pages} defaultValue={page}
+        aria-label="页码" onKeyDown={e=>{if(e.key==='Enter') e.currentTarget.blur()}} onBlur={e=>{
+          const v=Number(e.target.value); if(Number.isInteger(v) && v!==page) move(v)
+        }}/>
+      <span>/ {paper.pages}</span>
+      <button title="下一页" disabled={page===paper.pages} onClick={()=>move(page+1)}>›</button>
+      <select aria-label="缩放" value={zoom} onChange={e=>changeZoom(Number(e.target.value))}>
+        <option value="0">适合宽度</option>
+        {[0.75,1,1.25,1.5,1.75,2,2.5,3].map(v=><option key={v} value={v}>{v*100}%</option>)}
+      </select>
+    </header>
+    <div className="er-body">
+      <Pages paper={paper} jump={jump} onPage={turn} zoom={zoom} savePlace={place=>edit({kind:'position',place})}/>
+    </div>
+  </>
+}
