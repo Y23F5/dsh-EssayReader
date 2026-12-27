@@ -10,28 +10,39 @@ import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { createProjector, readQuestion, type Turn } from './turns.ts'
 
 declare module '@deepseek-ai/dsh-api-session-controller/client' {
-  interface SessionReferenceSourceMap { essayReader: unknown }
+  interface SessionReferenceSourceMap {
+    essayReader: unknown
+  }
 }
 
 const source = 'essayReader'
 
 export async function createSession(ctx: Context, previous?: SessionId) {
   const list = ctx.sessions.list.getSnapshot()
-  const current = previous ?? list.ids.find(id => list.byId[id]?.retainedBy.mainView)
-  const space = ctx.workspaces.list.getSnapshot().items.find(workspace => current && workspace.sessionIds.includes(current))
-  return ctx.sessions.create(space ? { workspaceId: space.workspaceId } : { cwd: current && list.byId[current]?.cwd })
+  const current = previous ?? list.ids.find((id) => list.byId[id]?.retainedBy.mainView)
+  const space = ctx.workspaces.list
+    .getSnapshot()
+    .items.find((workspace) => current && workspace.sessionIds.includes(current))
+  return ctx.sessions.create(
+    space ? { workspaceId: space.workspaceId } : { cwd: current && list.byId[current]?.cwd },
+  )
 }
 
 function queued(session: SessionFace) {
   const inbox = session.projections.faceOf('inbox').getSnapshot() as InboxState | undefined
-  return !!(inbox?.['next-turn'].length || inbox?.['next-step'].some(item => item.source.kind === 'user'))
+  return !!(inbox?.['next-turn'].length || inbox?.['next-step'].some((item) => item.source.kind === 'user'))
 }
 
 // Each RPC owns its own reference. Switching documents releases the display
 // immediately without orphaning a submission that has already started.
-export async function send(ctx: Context, id: SessionId, text: string, signal: AbortSignal,
-  images: {name:string;url:string}[]) {
-  await ctx.sessions.using(id, { source, signal }, async ref => {
+export async function send(
+  ctx: Context,
+  id: SessionId,
+  text: string,
+  signal: AbortSignal,
+  images: { name: string; url: string }[],
+) {
+  await ctx.sessions.using(id, { source, signal }, async (ref) => {
     const { session } = await ref.ready
     const state = session.getSnapshot()
     if (state.removed || state.openError) throw Error(state.openError?.message || '会话已移除')
@@ -42,11 +53,26 @@ export async function send(ctx: Context, id: SessionId, text: string, signal: Ab
     if (models.pending) throw Error('正在切换模型，请稍后再试。')
     if (models.routable === false) throw Error('当前模型不可用，请选择其他模型。')
     signal.throwIfAborted()
-    const receipt = session.beginSubmission({ mode: 'queue', text, attachments: images.map(({name,url})=>({type:'image',value:{name,previewUrl:url}})) })
+    const receipt = session.beginSubmission({
+      mode: 'queue',
+      text,
+      attachments: images.map(({ name, url }) => ({ type: 'image', value: { name, previewUrl: url } })),
+    })
     try {
-      const result = await session.prompt([{ type: 'text', text }, ...images.map(({name,url})=>({
-        type:'image' as const,name,data:url.slice(url.indexOf(',')+1),mediaType:'image/png' as const,
-      }))], 'queue', signal, receipt.requestId)
+      const result = await session.prompt(
+        [
+          { type: 'text', text },
+          ...images.map(({ name, url }) => ({
+            type: 'image' as const,
+            name,
+            data: url.slice(url.indexOf(',') + 1),
+            mediaType: 'image/png' as const,
+          })),
+        ],
+        'queue',
+        signal,
+        receipt.requestId,
+      )
       if (!result.ok) throw Error(result.error.message)
     } catch (e) {
       receipt.abandon()
@@ -56,7 +82,7 @@ export async function send(ctx: Context, id: SessionId, text: string, signal: Ab
 }
 
 export async function cancel(ctx: Context, id: SessionId) {
-  await ctx.sessions.using(id, { source }, async ref => {
+  await ctx.sessions.using(id, { source }, async (ref) => {
     const { session } = await ref.ready
     const result = await session.cancel()
     if (!result.ok) throw Error(result.error.message)
@@ -80,7 +106,10 @@ interface History {
 export function useHistory(ctx: Context, id: SessionId | undefined, retry: number) {
   const [history, publish] = useState<History>({ turns: [] })
   useEffect(() => {
-    if (!id) { publish({ turns: [] }); return }
+    if (!id) {
+      publish({ turns: [] })
+      return
+    }
     publish({ id, turns: [], loading: true })
     const project = createProjector()
     const stops: Array<() => void> = []
@@ -101,24 +130,43 @@ export function useHistory(ctx: Context, id: SessionId | undefined, retry: numbe
         const state = session.getSnapshot()
         const submission = state.pendingSubmissions[0]
         publish({
-          id, session, directory, turns: view ? project(view) : [],
-          loading: state.openState === 'loading', older: state.hasMore, loadingOlder: state.loadingOlder,
-          running: state.running, waiting: !!submission || state.awaitingFirstTurn || queued(session),
+          id,
+          session,
+          directory,
+          turns: view ? project(view) : [],
+          loading: state.openState === 'loading',
+          older: state.hasMore,
+          loadingOlder: state.loadingOlder,
+          running: state.running,
+          waiting: !!submission || state.awaitingFirstTurn || queued(session),
           pending: submission && readQuestion(submission.text).question,
-          error: state.openError?.message ?? (state.removed ? '会话已移除，请新建会话。' :
-            state.historyLoadStatus === 'error' ? '读取更早的对话失败。' : undefined),
+          error:
+            state.openError?.message ??
+            (state.removed
+              ? '会话已移除，请新建会话。'
+              : state.historyLoadStatus === 'error'
+                ? '读取更早的对话失败。'
+                : undefined),
         })
       }
-      const update = () => { if (!frame && !disposed) frame = requestAnimationFrame(render) }
-      stops.push(session.subscribe(update), chat.subscribe(update), session.projections.faceOf('inbox').subscribe(update))
+      const update = () => {
+        if (!frame && !disposed) frame = requestAnimationFrame(render)
+      }
+      stops.push(
+        session.subscribe(update),
+        chat.subscribe(update),
+        session.projections.faceOf('inbox').subscribe(update),
+      )
       render()
     }
-    void start(id).catch(e => { if (!disposed) publish({ id, turns: [], error: String(e) }) })
+    void start(id).catch((e) => {
+      if (!disposed) publish({ id, turns: [], error: String(e) })
+    })
     return () => {
       disposed = true
       cancelAnimationFrame(frame)
       for (const stop of stops.reverse()) stop()
     }
   }, [ctx, id, retry])
-  return history.id === id ? history : { id, turns: [], loading: !!id } as History
+  return history.id === id ? history : ({ id, turns: [], loading: !!id } as History)
 }

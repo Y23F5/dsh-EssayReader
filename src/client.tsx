@@ -15,36 +15,85 @@ import { Pages, type Jump } from './Pages.tsx'
 import css from './reader.css'
 
 export const name = 'essayReader'
-export const inject = ['slots','layout','sessions','uiConversation','modelDirectories','remote','remote.models','workspaces','uiSession','uiWorkspace']
+export const inject = [
+  'slots',
+  'layout',
+  'sessions',
+  'uiConversation',
+  'modelDirectories',
+  'remote',
+  'remote.models',
+  'workspaces',
+  'uiSession',
+  'uiWorkspace',
+]
 const panel = 'essay-reader' as MainPanelId
-function Book({size = 18}: {size?:number}) {
-  return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinejoin="round">
-    <path d="M12 6Q8 3 2 5v14q5-2 10 1 5-3 10-1V5q-6-2-10 1v14"/>
-  </svg>
+function Book({ size = 18 }: { size?: number }) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.65"
+      strokeLinejoin="round"
+    >
+      <path d="M12 6Q8 3 2 5v14q5-2 10 1 5-3 10-1V5q-6-2-10 1v14" />
+    </svg>
+  )
 }
-export function apply(ctx:Context) {
+export function apply(ctx: Context) {
   let current = ''
-  let target:Destination|undefined
-  const connect=installReturn(ctx,to=>{
-    target=to
-    current=to.id
+  let target: Destination | undefined
+  const connect = installReturn(ctx, (to) => {
+    target = to
+    current = to.id
     ctx.layout.selectPanel(panel)
   })
   ctx.effect(() => {
     const style = document.createElement('style')
     style.textContent = css
     document.head.append(style)
-    return () => { style.remove(); release() }
-  },'Reader styles')
-  ctx.slots.inject('sidebar.panellist', () => ctx.slots.register(
-    { name:'sidebar.panellist',id:panel,label:'论文阅读',order:6 }, ({size}) => <Book size={size}/>))
-  ctx.slots.inject('main', () => ctx.slots.register(
-    { name:'main',key:panel }, () => <Library ctx={ctx} initial={current} destination={target} connect={connect} remember={id => {current=id;target=undefined}}/>))
+    return () => {
+      style.remove()
+      release()
+    }
+  }, 'Reader styles')
+  ctx.slots.inject('sidebar.panellist', () =>
+    ctx.slots.register({ name: 'sidebar.panellist', id: panel, label: '论文阅读', order: 6 }, ({ size }) => (
+      <Book size={size} />
+    )),
+  )
+  ctx.slots.inject('main', () =>
+    ctx.slots.register({ name: 'main', key: panel }, () => (
+      <Library
+        ctx={ctx}
+        initial={current}
+        destination={target}
+        connect={connect}
+        remember={(id) => {
+          current = id
+          target = undefined
+        }}
+      />
+    )),
+  )
 }
 
-type Edit = (op:Change)=>Promise<void>
-function Library({initial,remember,ctx,destination,connect}:{
-  ctx:Context;initial:string;remember:(id:string)=>void;destination?:Destination;connect:ReturnType<typeof installReturn>
+type Edit = (op: Change) => Promise<void>
+function Library({
+  initial,
+  remember,
+  ctx,
+  destination,
+  connect,
+}: {
+  ctx: Context
+  initial: string
+  remember: (id: string) => void
+  destination?: Destination
+  connect: ReturnType<typeof installReturn>
 }) {
   const [papers, set] = useState<Paper[]>()
   const [id, choose] = useState(initial)
@@ -53,163 +102,438 @@ function Library({initial,remember,ctx,destination,connect}:{
   const [progress, setProgress] = useState('')
   const input = useRef<HTMLInputElement>(null)
   const queue = useRef(Promise.resolve())
-  useEffect(() => { list().then(set).catch(e=>report(String(e))) },[])
-  const paper = papers?.find(p=>p.id === id)
-  useEffect(()=>{
-    if(paper && destination?.id===paper.id) remember(paper.id)
-  },[paper?.id,destination])
-  function select(value:string) { remember(value); choose(value) }
-  function edit(change:Change) {
+  useEffect(() => {
+    list()
+      .then(set)
+      .catch((e) => report(String(e)))
+  }, [])
+  const paper = papers?.find((p) => p.id === id)
+  useEffect(() => {
+    if (paper && destination?.id === paper.id) remember(paper.id)
+  }, [paper?.id, destination])
+  function select(value: string) {
+    remember(value)
+    choose(value)
+  }
+  function edit(change: Change) {
     if (!paper) return Promise.resolve()
-    const {id} = paper
-    const result = queue.current.then(async()=>{
-      await save(id,change)
-      if (change.kind==='thread') connect(change.session,paper)
-      if (change.kind==='title') paper.sessions.forEach(session=>connect(session,{...paper,title:change.title}))
-      set(old=>old?.map(p=>p.id === id ? {...update(p,change), touched:Date.now()} : p))
+    const { id } = paper
+    const result = queue.current.then(async () => {
+      await save(id, change)
+      if (change.kind === 'thread') connect(change.session, paper)
+      if (change.kind === 'title')
+        paper.sessions.forEach((session) => connect(session, { ...paper, title: change.title }))
+      set((old) => old?.map((p) => (p.id === id ? { ...update(p, change), touched: Date.now() } : p)))
     })
-    queue.current = result.catch(e=>report(String(e)))
+    queue.current = result.catch((e) => report(String(e)))
     return result
   }
-  async function add(files:File[]) {
+  async function add(files: File[]) {
     if (!files.length || progress) return
-    const errors:string[] = []
+    const errors: string[] = []
     for (const file of files) {
       setProgress(file.name)
       try {
         const doc = await importPDF(file)
-        set(old => [doc,...(old ?? []).filter(p=>p.id!==doc.id)])
+        set((old) => [doc, ...(old ?? []).filter((p) => p.id !== doc.id)])
         if (files.length === 1) select(doc.id)
-      } catch(e) { errors.push(file.name + ' · ' + String(e)) }
+      } catch (e) {
+        errors.push(file.name + ' · ' + String(e))
+      }
     }
     setProgress('')
     report(errors.join(' · '))
   }
-  const items = papers?.filter(p=>(p.title + ' ' + p.author).toLowerCase().includes(filter.trim().toLowerCase()))
-    .sort((a,b)=>b.touched-a.touched)
-  return <section className="er-root" onDragOver={e=>e.preventDefault()} onDrop={e=>{
-    e.preventDefault()
-    if (!paper && papers) void add([...e.dataTransfer.files])
-  }}>
-    {error && <div className="er-error" role="alert">{error}<button onClick={()=>report('')}>关闭</button></div>}
-    {paper ? <Reader ctx={ctx} key={id} destination={destination} paper={paper} edit={edit} back={()=>select('')}/> : <>
-      <header className="er-bar"><strong>论文阅读</strong>
-        <input className="er-search" type="search" aria-label="搜索论文" placeholder="搜索标题或作者" value={filter} onChange={e=>search(e.target.value)}/>
-        <input hidden ref={input} type="file" multiple accept=".pdf,application/pdf" onChange={e=>{
-          void add([...e.target.files!]); e.target.value=''
-        }}/>
-        <button className="er-primary" disabled={!!progress || !papers} onClick={()=>input.current?.click()}>＋ 导入 PDF</button>
-      </header>
-      {progress && <div className="er-progress">正在导入 {progress}</div>}
-      <div className="er-library">
-        {!papers ? '正在读取…' : !papers.length ? <div className="er-empty">
-          <Book size={40}/><h2>把论文拖到这里</h2><span>也可以从本机选择一份或多份 PDF</span>
-          <button disabled={!!progress} onClick={()=>input.current?.click()}>选择文件</button>
-        </div> : !items?.length ? '未找到相关论文' : <>
-          <div className="er-label">文献库 · {items.length} 篇</div>
-          {items.map(p=><button key={p.id} className="er-entry" onClick={()=>select(p.id)}>
-            <Book size={23}/><div><strong>{p.title}</strong>
-              <small>{p.author || 'PDF'}　·　{p.pages} 页</small></div>
-            <span>第 {p.place.page} 页</span></button>)}
-        </>}
-      </div>
-    </>}
-  </section>
+  const items = papers
+    ?.filter((p) => (p.title + ' ' + p.author).toLowerCase().includes(filter.trim().toLowerCase()))
+    .sort((a, b) => b.touched - a.touched)
+  return (
+    <section
+      className="er-root"
+      onDragOver={(e) => e.preventDefault()}
+      onDrop={(e) => {
+        e.preventDefault()
+        if (!paper && papers) void add([...e.dataTransfer.files])
+      }}
+    >
+      {error && (
+        <div className="er-error" role="alert">
+          {error}
+          <button onClick={() => report('')}>关闭</button>
+        </div>
+      )}
+      {paper ? (
+        <Reader
+          ctx={ctx}
+          key={id}
+          destination={destination}
+          paper={paper}
+          edit={edit}
+          back={() => select('')}
+        />
+      ) : (
+        <>
+          <header className="er-bar">
+            <strong>论文阅读</strong>
+            <input
+              className="er-search"
+              type="search"
+              aria-label="搜索论文"
+              placeholder="搜索标题或作者"
+              value={filter}
+              onChange={(e) => search(e.target.value)}
+            />
+            <input
+              hidden
+              ref={input}
+              type="file"
+              multiple
+              accept=".pdf,application/pdf"
+              onChange={(e) => {
+                void add([...e.target.files!])
+                e.target.value = ''
+              }}
+            />
+            <button
+              className="er-primary"
+              disabled={!!progress || !papers}
+              onClick={() => input.current?.click()}
+            >
+              ＋ 导入 PDF
+            </button>
+          </header>
+          {progress && <div className="er-progress">正在导入 {progress}</div>}
+          <div className="er-library">
+            {!papers ? (
+              '正在读取…'
+            ) : !papers.length ? (
+              <div className="er-empty">
+                <Book size={40} />
+                <h2>把论文拖到这里</h2>
+                <span>也可以从本机选择一份或多份 PDF</span>
+                <button disabled={!!progress} onClick={() => input.current?.click()}>
+                  选择文件
+                </button>
+              </div>
+            ) : !items?.length ? (
+              '未找到相关论文'
+            ) : (
+              <>
+                <div className="er-label">文献库 · {items.length} 篇</div>
+                {items.map((p) => (
+                  <button key={p.id} className="er-entry" onClick={() => select(p.id)}>
+                    <Book size={23} />
+                    <div>
+                      <strong>{p.title}</strong>
+                      <small>
+                        {p.author || 'PDF'}　·　{p.pages} 页
+                      </small>
+                    </div>
+                    <span>第 {p.place.page} 页</span>
+                  </button>
+                ))}
+              </>
+            )}
+          </div>
+        </>
+      )}
+    </section>
+  )
 }
 
-function Reader({paper,edit,back,ctx,destination}:{destination?:Destination;ctx:Context;paper:Paper;edit:Edit;back:()=>void}) {
+function Reader({
+  paper,
+  edit,
+  back,
+  ctx,
+  destination,
+}: {
+  destination?: Destination
+  ctx: Context
+  paper: Paper
+  edit: Edit
+  back: () => void
+}) {
   const [doc, load] = useState<PDFDocumentProxy>()
   const [crop, frame] = useState(false)
   const [page, turn] = useState(paper.place.page)
   const [jump, go] = useState<Jump>()
   const [zoom, scale] = useState(paper.place.zoom)
   const [title, rename] = useState<string>()
-  const [side, panel] = useState<'notes'|'chat'|'parallel'>()
+  const [side, panel] = useState<'notes' | 'chat' | 'parallel'>()
   const [segment, target] = useState<Anchor>()
-  const refs = useReferences(paper,()=>{panel('chat');clear()},edit)
+  const refs = useReferences(
+    paper,
+    () => {
+      panel('chat')
+      clear()
+    },
+    edit,
+  )
   const [editor, editing] = useState<Mark>()
-  const [picked, pick] = useState<{items:Anchor[];x:number;y:number}>()
+  const [picked, pick] = useState<{ items: Anchor[]; x: number; y: number }>()
   const [removed, undo] = useState<Mark>()
-  useEffect(()=>{
-    if (!destination || destination.id!==paper.id) return
-    if(paper.sessions[0]!==destination.session) void edit({kind:'thread',session:destination.session})
+  useEffect(() => {
+    if (!destination || destination.id !== paper.id) return
+    if (paper.sessions[0] !== destination.session) void edit({ kind: 'thread', session: destination.session })
     panel('chat')
     refs.jump(destination)
-    const source=paper.sources.find(s=>s.id===destination.source)
-    if(source) locate(source)
-  },[destination])
-  function clear() { window.getSelection()?.removeAllRanges(); pick(undefined) }
-  function locate(m:Anchor) {
-    go({page:m.page, offset:Math.max(0,(m.boxes[0]?.y??0)-.11),focus:m})
+    const source = paper.sources.find((s) => s.id === destination.source)
+    if (source) locate(source)
+  }, [destination])
+  function clear() {
+    window.getSelection()?.removeAllRanges()
+    pick(undefined)
   }
-  function note(m:Mark) {
+  function locate(m: Anchor) {
+    go({ page: m.page, offset: Math.max(0, (m.boxes[0]?.y ?? 0) - 0.11), focus: m })
+  }
+  function note(m: Mark) {
     panel('notes')
     editing(m)
     clear()
   }
-  function mark(item:Anchor,question=false):Mark {
-    return {...item, id:crypto.randomUUID(),color:'gold',note:'',question}
+  function mark(item: Anchor, question = false): Mark {
+    return { ...item, id: crypto.randomUUID(), color: 'gold', note: '', question }
   }
-  function move(n:number) { go({page:Math.min(Math.max(1,n),paper.pages)}) }
-  function changeZoom(n:number) {
+  function move(n: number) {
+    go({ page: Math.min(Math.max(1, n), paper.pages) })
+  }
+  function changeZoom(n: number) {
     scale(n)
-    edit({kind:'position',place:{...paper.place,zoom:n}})
+    edit({ kind: 'position', place: { ...paper.place, zoom: n } })
   }
-  return <>
-    <header className="er-bar">
-      <button onClick={back}>‹ 文献库</button>
-      {title === undefined ? <button className="er-title" title={paper.title + ' · 点击改名'} onClick={()=>rename(paper.title)}>{paper.title}</button>
-        : <input className="er-title" aria-label="论文标题" autoFocus value={title} maxLength={512} onChange={e=>rename(e.target.value)}
-          onBlur={()=>{if(title.trim()) edit({kind:'title',title:title.trim()}); rename(undefined)}}
-          onKeyDown={e=>{if (e.key==='Escape') rename(undefined); if (e.key==='Enter') e.currentTarget.blur()}}/>}
-      <button title="上一页" disabled={page===1} onClick={()=>move(page-1)}>‹</button>
-      <input key={page} className="er-page-input" type="number" min={1} max={paper.pages} defaultValue={page}
-        aria-label="页码" onKeyDown={e=>{if(e.key==='Enter') e.currentTarget.blur()}} onBlur={e=>{
-          const v=Number(e.target.value); if(Number.isInteger(v) && v!==page) move(v)
-        }}/>
-      <span>/ {paper.pages}</span>
-      <button title="下一页" disabled={page===paper.pages} onClick={()=>move(page+1)}>›</button>
-      <select aria-label="缩放" value={zoom} onChange={e=>changeZoom(Number(e.target.value))}>
-        <option value="0">适合宽度</option>
-        {[0.75,1,1.25,1.5,1.75,2,2.5,3].map(v=><option key={v} value={v}>{v*100}%</option>)}
-      </select>
-      <button disabled={!doc} aria-pressed={side==='parallel'} onClick={()=>{
-        target(undefined)
-        panel(side==='parallel' && !segment ? undefined : 'parallel')
-      }}>对照</button>
-      <button aria-pressed={crop} disabled={!doc} title="在 PDF 上拖动，框选公式、插图或扫描内容" onClick={()=>{clear();frame(!crop)}}>{crop?'取消框选':'框选'}</button>
-      <button aria-pressed={side==='notes'} onClick={()=>panel(side==='notes'?undefined:'notes')}>批注 {paper.marks.length+paper.pins.length||''}</button>
-      <button aria-pressed={side==='chat'} onClick={()=>panel(side==='chat'?undefined:'chat')}>问 AI</button>
-    </header>
-    <div className="er-body">
-      <Pages onLoad={load} capture={crop?a=>{frame(false);refs.add([a])}:undefined} select={(items,x,y)=>pick(items.length ? {items,x,y}:undefined)} edit={note} paper={paper} jump={jump} onPage={turn} zoom={zoom} savePlace={place=>edit({kind:'position',place})}/>
-      {picked && <div className="er-tools" style={{left:'clamp(150px,'+picked.x+'px,100% - 150px)',top:'min('+picked.y+'px, 100% - 57px)'}} onMouseDown={e=>e.preventDefault()}>
-        <button onClick={()=>refs.add(picked.items)}>提问</button>
-        <button onClick={()=>{target(picked.items[0]); panel('parallel');clear()}}>翻译</button>
-        <button onClick={()=>{for (const m of picked.items) edit({kind:'mark',value:mark(m)}); clear()}}>划线</button>
-        <button onClick={()=>note(mark(picked.items[0]!))}>备注</button>
-        <button onClick={()=>note(mark(picked.items[0]!,true))}>待问</button>
-      </div>}
-      {side==='parallel' && doc && <Parallel ctx={ctx} paper={paper} page={page} doc={doc}
-        locate={locate} ask={refs.add} edit={edit} selected={segment}/>}
-      <Discussion page={page} doc={doc} ctx={ctx} paper={paper} refs={refs} edit={edit} locate={locate}
-        side={side} panel={panel}/>
-      {side==='notes' && <aside className="er-aside">
-        {editor && <MarkEditor key={editor.id} mark={editor} close={()=>editing(undefined)}
-          onSave={value=>{edit({kind:'mark',value}); editing(undefined)}}/>}
-        {removed && <div className="er-row">已取消划线<button onClick={()=>{edit({kind:'mark',value:removed});undo(undefined)}}>撤销</button></div>}
-        <Notes ask={m=>refs.add([m],m)} paper={paper} locate={locate} edit={note} remove={m=>{edit({kind:'unmark',id:m.id});undo(m);editing(undefined)}}/>
-        {paper.pins.map(pin=><article key={pin.id} className="er-mark" data-color="blue">
-          <button className="er-locate" onClick={()=>{edit({kind:'thread',session:pin.session});refs.jump({session:pin.session,turn:pin.turn});panel('chat')}}>
-            进入第 {pin.turn} 轮问答 ↗
+  return (
+    <>
+      <header className="er-bar">
+        <button onClick={back}>‹ 文献库</button>
+        {title === undefined ? (
+          <button
+            className="er-title"
+            title={paper.title + ' · 点击改名'}
+            onClick={() => rename(paper.title)}
+          >
+            {paper.title}
           </button>
-          <p>{pin.text}</p>
-          <div className="er-row">{pin.refs.map(id=><button key={id} onClick={()=>{
-            const source=paper.sources.find(s=>s.id===id)
-            if (source) locate(source)
-          }}>[{id}]</button>)}<button onClick={()=>edit({kind:'unpin',id:pin.id})}>移出页边</button></div>
-        </article>)}
-      </aside>}
-    </div>
-  </>
+        ) : (
+          <input
+            className="er-title"
+            aria-label="论文标题"
+            autoFocus
+            value={title}
+            maxLength={512}
+            onChange={(e) => rename(e.target.value)}
+            onBlur={() => {
+              if (title.trim()) edit({ kind: 'title', title: title.trim() })
+              rename(undefined)
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') rename(undefined)
+              if (e.key === 'Enter') e.currentTarget.blur()
+            }}
+          />
+        )}
+        <button title="上一页" disabled={page === 1} onClick={() => move(page - 1)}>
+          ‹
+        </button>
+        <input
+          key={page}
+          className="er-page-input"
+          type="number"
+          min={1}
+          max={paper.pages}
+          defaultValue={page}
+          aria-label="页码"
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') e.currentTarget.blur()
+          }}
+          onBlur={(e) => {
+            const v = Number(e.target.value)
+            if (Number.isInteger(v) && v !== page) move(v)
+          }}
+        />
+        <span>/ {paper.pages}</span>
+        <button title="下一页" disabled={page === paper.pages} onClick={() => move(page + 1)}>
+          ›
+        </button>
+        <select aria-label="缩放" value={zoom} onChange={(e) => changeZoom(Number(e.target.value))}>
+          <option value="0">适合宽度</option>
+          {[0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3].map((v) => (
+            <option key={v} value={v}>
+              {v * 100}%
+            </option>
+          ))}
+        </select>
+        <button
+          disabled={!doc}
+          aria-pressed={side === 'parallel'}
+          onClick={() => {
+            target(undefined)
+            panel(side === 'parallel' && !segment ? undefined : 'parallel')
+          }}
+        >
+          对照
+        </button>
+        <button
+          aria-pressed={crop}
+          disabled={!doc}
+          title="在 PDF 上拖动，框选公式、插图或扫描内容"
+          onClick={() => {
+            clear()
+            frame(!crop)
+          }}
+        >
+          {crop ? '取消框选' : '框选'}
+        </button>
+        <button aria-pressed={side === 'notes'} onClick={() => panel(side === 'notes' ? undefined : 'notes')}>
+          批注 {paper.marks.length + paper.pins.length || ''}
+        </button>
+        <button aria-pressed={side === 'chat'} onClick={() => panel(side === 'chat' ? undefined : 'chat')}>
+          问 AI
+        </button>
+      </header>
+      <div className="er-body">
+        <Pages
+          onLoad={load}
+          capture={
+            crop
+              ? (a) => {
+                  frame(false)
+                  refs.add([a])
+                }
+              : undefined
+          }
+          select={(items, x, y) => pick(items.length ? { items, x, y } : undefined)}
+          edit={note}
+          paper={paper}
+          jump={jump}
+          onPage={turn}
+          zoom={zoom}
+          savePlace={(place) => edit({ kind: 'position', place })}
+        />
+        {picked && (
+          <div
+            className="er-tools"
+            style={{
+              left: 'clamp(150px,' + picked.x + 'px,100% - 150px)',
+              top: 'min(' + picked.y + 'px, 100% - 57px)',
+            }}
+            onMouseDown={(e) => e.preventDefault()}
+          >
+            <button onClick={() => refs.add(picked.items)}>提问</button>
+            <button
+              onClick={() => {
+                target(picked.items[0])
+                panel('parallel')
+                clear()
+              }}
+            >
+              翻译
+            </button>
+            <button
+              onClick={() => {
+                for (const m of picked.items) edit({ kind: 'mark', value: mark(m) })
+                clear()
+              }}
+            >
+              划线
+            </button>
+            <button onClick={() => note(mark(picked.items[0]!))}>备注</button>
+            <button onClick={() => note(mark(picked.items[0]!, true))}>待问</button>
+          </div>
+        )}
+        {side === 'parallel' && doc && (
+          <Parallel
+            ctx={ctx}
+            paper={paper}
+            page={page}
+            doc={doc}
+            locate={locate}
+            ask={refs.add}
+            edit={edit}
+            selected={segment}
+          />
+        )}
+        <Discussion
+          page={page}
+          doc={doc}
+          ctx={ctx}
+          paper={paper}
+          refs={refs}
+          edit={edit}
+          locate={locate}
+          side={side}
+          panel={panel}
+        />
+        {side === 'notes' && (
+          <aside className="er-aside">
+            {editor && (
+              <MarkEditor
+                key={editor.id}
+                mark={editor}
+                close={() => editing(undefined)}
+                onSave={(value) => {
+                  edit({ kind: 'mark', value })
+                  editing(undefined)
+                }}
+              />
+            )}
+            {removed && (
+              <div className="er-row">
+                已取消划线
+                <button
+                  onClick={() => {
+                    edit({ kind: 'mark', value: removed })
+                    undo(undefined)
+                  }}
+                >
+                  撤销
+                </button>
+              </div>
+            )}
+            <Notes
+              ask={(m) => refs.add([m], m)}
+              paper={paper}
+              locate={locate}
+              edit={note}
+              remove={(m) => {
+                edit({ kind: 'unmark', id: m.id })
+                undo(m)
+                editing(undefined)
+              }}
+            />
+            {paper.pins.map((pin) => (
+              <article key={pin.id} className="er-mark" data-color="blue">
+                <button
+                  className="er-locate"
+                  onClick={() => {
+                    edit({ kind: 'thread', session: pin.session })
+                    refs.jump({ session: pin.session, turn: pin.turn })
+                    panel('chat')
+                  }}
+                >
+                  进入第 {pin.turn} 轮问答 ↗
+                </button>
+                <p>{pin.text}</p>
+                <div className="er-row">
+                  {pin.refs.map((id) => (
+                    <button
+                      key={id}
+                      onClick={() => {
+                        const source = paper.sources.find((s) => s.id === id)
+                        if (source) locate(source)
+                      }}
+                    >
+                      [{id}]
+                    </button>
+                  ))}
+                  <button onClick={() => edit({ kind: 'unpin', id: pin.id })}>移出页边</button>
+                </div>
+              </article>
+            ))}
+          </aside>
+        )}
+      </div>
+    </>
+  )
 }

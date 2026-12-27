@@ -9,17 +9,31 @@
   font-size: 13px;
   line-height: 1.55;
 }
-.er-chat > * { flex-shrink: 0; min-width: 0; }
-.er-chat :is(button, select, textarea) { color: inherit; font: inherit; }
-.er-chat button { cursor: pointer; }
-.er-chat button:disabled, .er-chat select:disabled { cursor: default; opacity: .5; }
+.er-chat > * {
+  flex-shrink: 0;
+  min-width: 0;
+}
+.er-chat :is(button, select, textarea) {
+  color: inherit;
+  font: inherit;
+}
+.er-chat button {
+  cursor: pointer;
+}
+.er-chat button:disabled,
+.er-chat select:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
 .er-chat :is(.er-chat-bar, .er-chat-byline, .er-chat-controls, .er-chat-sources, .er-chat-warning) {
   display: flex;
   align-items: center;
   gap: 6px;
 }
 .er-chat :is(.er-chat-bar, .er-chat-byline, .er-chat-warning, .er-chat-sources) button,
-.er-chat .er-chat-controls > button, .er-chat .er-chat-older, .er-chat .er-chat-action {
+.er-chat .er-chat-controls > button,
+.er-chat .er-chat-older,
+.er-chat .er-chat-action {
   border: 0;
   border-radius: 6px;
   background: transparent;
@@ -29,7 +43,9 @@
   font-size: 12px;
 }
 .er-chat :is(.er-chat-bar, .er-chat-byline, .er-chat-warning, .er-chat-sources) button:enabled:hover,
-.er-chat .er-chat-controls > button:enabled:hover, .er-chat .er-chat-older:hover, .er-chat .er-chat-action:hover {
+.er-chat .er-chat-controls > button:enabled:hover,
+.er-chat .er-chat-older:hover,
+.er-chat .er-chat-action:hover {
   background: var(--er-hover);
   color: var(--er-fg);
 }
@@ -70,9 +86,18 @@
   color: var(--er-muted);
   line-height: 1.8;
 }
-.er-chat-empty strong { font-size: 15px; color: var(--er-fg); font-weight: 550; }
-.er-chat .er-chat-older { display: block; margin: 0 auto 12px; }
-.er-chat-turn + .er-chat-turn { margin-top: 23px; }
+.er-chat-empty strong {
+  font-size: 15px;
+  color: var(--er-fg);
+  font-weight: 550;
+}
+.er-chat .er-chat-older {
+  display: block;
+  margin: 0 auto 12px;
+}
+.er-chat-turn + .er-chat-turn {
+  margin-top: 23px;
+}
 .er-chat-question {
   margin-left: auto;
   padding: 9px 12px;
@@ -83,7 +108,11 @@
   white-space: pre-wrap;
   line-height: 1.7;
 }
-.er-chat-sources { flex-wrap: wrap; justify-content: flex-end; margin-top: 5px; }
+.er-chat-sources {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  margin-top: 5px;
+}
 .er-chat .er-chat-sources button {
   color: var(--er-accent);
   max-width: 100%;
@@ -91,9 +120,20 @@
   text-overflow: ellipsis;
   padding: 2px 5px;
 }
-.er-chat-steps, .er-chat-state { color: var(--er-muted); font-size: 12px; margin: 12px 0 4px; }
-.er-chat-steps summary { cursor: pointer; padding: 3px 0; }
-.er-chat-steps details { padding-left: 10px; border-inline-start: 1px solid var(--er-border); }
+.er-chat-steps,
+.er-chat-state {
+  color: var(--er-muted);
+  font-size: 12px;
+  margin: 12px 0 4px;
+}
+.er-chat-steps summary {
+  cursor: pointer;
+  padding: 3px 0;
+}
+.er-chat-steps details {
+  padding-left: 10px;
+  border-inline-start: 1px solid var(--er-border);
+}
 .er-chat-steps pre {
   max-height: 240px;
   overflow: auto;
@@ -105,23 +145,56 @@
   background: var(--er-soft);
   border-radius: 6px;
 }
-.er-chat-answer { margin: 14px 0 6px; }
-.er-chat-answer > div { font-size: 14px; line-height: 1.75; }
-.er-chat .er-chat-answer button[title^="./essay-source/"] {
+.er-chat-answer {
+  margin: 14px 0 6px;
+}
+.er-chat-answer > div {
+  font-size: 14px;
+  line-height: 1.75;
+}
+.er-chat .er-chat-answer button[title^='./essay-source/'] {
   color: var(--er-accent);
   background: var(--er-soft);
   padding: 1px 4px;
   border-radius: 4px;
-  font-size: .88em;
+  font-size: 0.88em;
 }
-.er-chat-answer button[title^="./essay-source/"] svg { display: none; }
-.er-chat-byline { color: var(--er-muted); font-size: 11px; }
-.er-chat-byline > span { white-space: nowrap; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.er-chat .er-chat-byline button { font-size: 11px; }
-.er-chat .er-chat-action { background: var(--er-soft); color: var(--er-accent); margin: 6px 12px; }
-.er-chat [role="alert"] { margin: 6px 0; color: light-dark(#a53636, #ffaaa6); }
-.er-chat .er-chat-warning { padding: 0 12px; justify-content: space-between; font-size: 12px; overflow-wrap: anywhere; }
-.er-chat-warning span { max-height: 82px; overflow: auto; }
+.er-chat-answer button[title^='./essay-source/'] svg {
+  display: none;
+}
+.er-chat-byline {
+  color: var(--er-muted);
+  font-size: 11px;
+}
+.er-chat-byline > span {
+  white-space: nowrap;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.er-chat .er-chat-byline button {
+  font-size: 11px;
+}
+.er-chat .er-chat-action {
+  background: var(--er-soft);
+  color: var(--er-accent);
+  margin: 6px 12px;
+}
+.er-chat [role='alert'] {
+  margin: 6px 0;
+  color: light-dark(#a53636, #ffaaa6);
+}
+.er-chat .er-chat-warning {
+  padding: 0 12px;
+  justify-content: space-between;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.er-chat-warning span {
+  max-height: 82px;
+  overflow: auto;
+}
 .er-chat-compose {
   margin: 9px 12px 12px;
   padding: 10px;
@@ -129,7 +202,9 @@
   border-radius: 13px;
   background: var(--er-bg);
 }
-.er-chat-compose:focus-within { border-color: var(--er-accent); }
+.er-chat-compose:focus-within {
+  border-color: var(--er-accent);
+}
 .er-chat .er-chat-compose textarea {
   display: block;
   width: 100%;
@@ -146,11 +221,28 @@
   font-size: 14px;
   caret-color: var(--er-accent);
 }
-.er-chat-compose textarea::placeholder { color: var(--er-muted); }
-.er-chat-controls { justify-content: space-between; margin-top: 6px; }
-.er-chat-models { min-width: 0; display: flex; align-items: center; gap: 3px; font-size: 12px; }
-.er-chat-models button { min-width: 0; }
-.er-chat-models button span { text-overflow: ellipsis; overflow: hidden; white-space: nowrap; }
+.er-chat-compose textarea::placeholder {
+  color: var(--er-muted);
+}
+.er-chat-controls {
+  justify-content: space-between;
+  margin-top: 6px;
+}
+.er-chat-models {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 12px;
+}
+.er-chat-models button {
+  min-width: 0;
+}
+.er-chat-models button span {
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
+}
 .er-chat .er-chat-controls > .er-chat-submit {
   padding: 5px 13px;
   flex-shrink: 0;
