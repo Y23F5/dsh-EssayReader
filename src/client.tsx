@@ -261,7 +261,7 @@ function Reader({
   const [zoom, scale] = useState(paper.place.zoom)
   const [title, rename] = useState<string>()
   const [side, panel] = useState<'notes' | 'chat' | 'parallel'>()
-  const [segment, target] = useState<Anchor>()
+  const [segment, target] = useState<Anchor[]>()
   const refs = useReferences(
     paper,
     () => {
@@ -372,7 +372,7 @@ function Reader({
             panel(side === 'parallel' && !segment ? undefined : 'parallel')
           }}
         >
-          对照
+          双语对照
         </button>
         <button
           aria-pressed={crop}
@@ -423,7 +423,7 @@ function Reader({
             <button onClick={() => refs.add(picked.items)}>提问</button>
             <button
               onClick={() => {
-                target(picked.items[0])
+                target(picked.items)
                 panel('parallel')
                 clear()
               }}

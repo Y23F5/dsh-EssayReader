@@ -3,7 +3,8 @@ import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
 import type { PDFDocumentProxy } from 'pdfjs-dist'
 import type { Anchor, Change, Paper, Translation } from './document.ts'
-import { paragraphs } from './paragraphs.ts'
+import { sentences, sourceOf, type Sentence } from './sentences.ts'
+import type { Line } from './alignment.ts'
 import { request } from './pdf.ts'
 
 type Model = { provider: string; model: string; label: string }
@@ -15,10 +16,11 @@ type Props = {
   locate: (a: Anchor) => void
   ask: (a: Anchor[]) => void
   edit: (change: Change) => Promise<void>
-  selected?: Anchor
+  selected?: Anchor[]
 }
 export function Parallel({ ctx, paper, page, doc, locate, ask, edit, selected }: Props) {
-  const [rows, show] = useState<Anchor[]>([])
+  const [rows, show] = useState<Sentence[]>([])
+  const [issues, flag] = useState(new Set<string>())
   const [models, catalog] = useState<Model[]>([])
   const [index, choose] = useState(0)
   const [status, tell] = useState('')
@@ -56,70 +58,95 @@ export function Parallel({ ctx, paper, page, doc, locate, ask, edit, selected }:
     show([])
     change(undefined)
     list.current?.scrollTo(0, 0)
-    if (selected) show([selected])
-    else
-      paragraphs(doc, page)
-        .then((items) => {
-          if (active) show(items)
-        })
-        .catch((e) => tell(String(e)))
+    const onPage = selected
+      ? Promise.all(
+          selected.map(async (a) => {
+            const all = await sentences(doc, a.page)
+            return all.filter((s) =>
+              s.boxes.some((b) =>
+                a.boxes.some(
+                  (m) =>
+                    Math.min(b.x + b.w, m.x + m.w) - Math.max(b.x, m.x) > Math.min(b.w, m.w) * 0.15 &&
+                    Math.min(b.y + b.h, m.y + m.h) - Math.max(b.y, m.y) > Math.min(b.h, m.h) * 0.45,
+                ),
+              ),
+            )
+          }),
+        ).then((groups) => Array.from(new Map(groups.flat().map((s) => [s.key, s])).values()))
+      : sentences(doc, page)
+    onPage
+      .then((items) => {
+        if (active) show(items)
+      })
+      .catch((e) => tell(String(e)))
     return () => {
       active = false
     }
   }, [doc, page, selected])
-  const byPage = useMemo(() => {
-    const index = new Map<number, Translation[]>()
-    for (const t of paper.translations) {
-      const entries = index.get(t.source.page) ?? []
-      entries.push(t)
-      index.set(t.source.page, entries)
-    }
-    return index
-  }, [paper.translations])
-  function lookup(a: Anchor) {
-    const start = a.boxes[0]!
-    return byPage.get(a.page)?.find((t) => {
-      const b = t.source.boxes[0]!
-      return (
-        b && t.source.text === a.text && Math.abs(b.x - start.x) < 0.004 && Math.abs(b.y - start.y) < 0.004
-      )
-    })
-  }
-  const saved = selected ? [] : (byPage.get(page) ?? []).filter((t) => !rows.some((a) => lookup(a) === t))
-  const missing = rows.filter((a) => !lookup(a))
-  async function run(items: Anchor[], end = page) {
+  const records = useMemo(() => new Map(paper.translations.map((t) => [t.key, t])), [paper.translations])
+  const lookup = (s: Sentence) =>
+    records.get(s.key)?.source.text === s.text ? records.get(s.key) : undefined
+  const content = rows.filter((s) => s.kind !== 'formula')
+  const missing = content.filter((a) => !lookup(a))
+  async function run(items: Sentence[], end = page) {
     if (busy || !model) return
     const controller = new AbortController()
     current.current = controller
+    const attempted = new Set<string>()
     start(true)
     try {
       for (let n = page; n <= end; n++) {
         controller.signal.throwIfAborted()
-        if (n !== page) items = (await paragraphs(doc, n)).filter((a) => !lookup(a))
+        if (n !== page)
+          items = (await sentences(doc, n)).filter(
+            (s) => s.kind !== 'formula' && !lookup(s) && !attempted.has(s.key),
+          )
         for (let i = 0; i < items.length; i += 16) {
+          controller.signal.throwIfAborted()
           const group = items.slice(i, i + 16)
-          tell('第 ' + group[0]!.page + ' 页 · 翻译中 ' + i + ' / ' + items.length)
+          const input = group.map((s) => ({ id: s.key, text: s.text }))
+          tell(
+            '第 ' +
+              group[0]!.page +
+              ' 页 · 正在翻译 ' +
+              (i + 1) +
+              '–' +
+              (i + group.length) +
+              ' / ' +
+              items.length +
+              ' 句',
+          )
           const response = await request('translate', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ ...model, lines: group.map((a) => a.text) }),
+            body: JSON.stringify({ ...model, sentences: input }),
             signal: controller.signal,
           })
-          const text: string[] = await response.json()
+          const entries: Line[] = await response.json()
           controller.signal.throwIfAborted()
-          const values: Translation[] = group.map((a, k) => ({
-            key: lookup(a)?.key ?? crypto.randomUUID(),
-            source: a,
-            model: model.label,
-            text: text[k]!,
-            personal: lookup(a)?.personal,
-          }))
-          await edit({ kind: 'translations', values })
+          const result = new Map(entries.map((s) => [s.id, s.text]))
+          const values: Translation[] = group.flatMap((a) => {
+            attempted.add(a.key)
+            const text = result.get(a.key)
+            if (!text) return []
+            return [
+              { key: a.key, source: sourceOf(a), model: model.label, text, personal: lookup(a)?.personal },
+            ]
+          })
+          if (values.length) await edit({ kind: 'translations', values })
+          flag((old) => {
+            const next = new Set(old)
+            for (const a of group) {
+              if (result.has(a.key)) next.delete(a.key)
+              else next.add(a.key)
+            }
+            return next
+          })
         }
       }
       tell('')
     } catch (e) {
-      tell(controller.signal.aborted ? '已停止，完成的段落已保留' : String(e))
+      tell(controller.signal.aborted ? '已停止，已译句子已保存' : String(e))
     } finally {
       start(false)
     }
@@ -143,9 +170,9 @@ export function Parallel({ ctx, paper, page, doc, locate, ask, edit, selected }:
           <button onClick={() => current.current?.abort()}>停止</button>
         ) : (
           <button
-            disabled={!model || !rows.length}
+            disabled={!model || !content.length}
             className="er-primary"
-            onClick={() => void run(missing.length ? missing : rows)}
+            onClick={() => void run(missing.length ? missing : content)}
           >
             {missing.length ? '翻译' : '重译'}
             {selected ? '选段' : '本页'}
@@ -173,7 +200,7 @@ export function Parallel({ ctx, paper, page, doc, locate, ask, edit, selected }:
           页
           {until > page && (
             <button disabled={!model || busy} onClick={() => void run(missing, until)}>
-              翻译范围内未译段落
+              翻译范围内未译句子
             </button>
           )}
         </div>
@@ -185,25 +212,17 @@ export function Parallel({ ctx, paper, page, doc, locate, ask, edit, selected }:
       )}
       <div className="er-pairs" ref={list}>
         {!rows.length && <div className="er-hint">当前页缺少可选文字时，可用框选提问。</div>}
-        {!!saved.length && (
-          <details className="er-fragments">
-            <summary>本页选段译文 · {saved.length}</summary>
-            {saved.map((t) => (
-              <article key={t.key} className="er-pair">
-                <p>{t.personal || t.text}</p>
-                <div className="er-en">{t.source.text}</div>
-                <div className="er-row">
-                  <button onClick={() => locate(t.source)}>定位原文</button>
-                  <button onClick={() => ask([t.source])}>提问</button>
-                </div>
-              </article>
-            ))}
-          </details>
-        )}
         {rows.map((a, i) => {
+          if (a.kind === 'formula')
+            return (
+              <button key={a.key} className="er-formula" onClick={() => locate(a)}>
+                原页公式 {a.text.match(/\(\d+\)$/)?.[0]} ↗
+              </button>
+            )
           const t = lookup(a)
           return (
             <article key={a.page + '-' + i} className="er-pair">
+              {issues.has(a.key) && <small>编号或数字未对齐，可单句重译</small>}
               {t && <p>{t.personal || t.text}</p>}
               <div className="er-en">{a.text}</div>
               {pending && t && pending.key === t.key && (
@@ -230,7 +249,7 @@ export function Parallel({ ctx, paper, page, doc, locate, ask, edit, selected }:
               )}
               <div className="er-row">
                 <button onClick={() => locate(a)}>第 {a.page} 页 ↗</button>
-                <button onClick={() => ask([a])}>提问</button>
+                <button onClick={() => ask([sourceOf(a)])}>提问</button>
                 <button disabled={busy || !model} onClick={() => void run([a])}>
                   {t ? '重译' : '翻译'}
                 </button>
