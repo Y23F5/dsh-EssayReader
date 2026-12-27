@@ -103,7 +103,8 @@ export function ReaderChat({ ctx, title, sessionId, sessionIds, onSession, refer
       edit(value => value === question ? '' : value)
       onSent(next)
     } catch (e) {
-      if (!controller.signal.aborted) report(message(e))
+      if (!controller.signal.aborted) report(/does not support image/i.test(message(e)) ?
+        '当前模型只接收文字。切换到支持图片的模型后，可以直接重发。' : message(e))
     } finally {
       request.current = null
       setBusy(undefined)

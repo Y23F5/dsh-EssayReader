@@ -4,6 +4,7 @@ import type { MainPanelId } from '@deepseek-ai/dsh-client-ui-layout/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar/client'
 import { useState, useEffect, useRef } from 'react'
+import { installReturn, type Destination } from './return.tsx'
 import { Parallel } from './Parallel.tsx'
 import { Discussion, useReferences } from './Discussion.tsx'
 import { MarkEditor, Notes } from './Notes.tsx'
@@ -23,6 +24,12 @@ function Book({size = 18}: {size?:number}) {
 }
 export function apply(ctx:Context) {
   let current = ''
+  let target:Destination|undefined
+  const connect=installReturn(ctx,to=>{
+    target=to
+    current=to.id
+    ctx.layout.selectPanel(panel)
+  })
   ctx.effect(() => {
     const style = document.createElement('style')
     style.textContent = css
@@ -32,11 +39,13 @@ export function apply(ctx:Context) {
   ctx.slots.inject('sidebar.panellist', () => ctx.slots.register(
     { name:'sidebar.panellist',id:panel,label:'论文阅读',order:6 }, ({size}) => <Book size={size}/>))
   ctx.slots.inject('main', () => ctx.slots.register(
-    { name:'main',key:panel }, () => <Library ctx={ctx} initial={current} remember={id => current=id}/>))
+    { name:'main',key:panel }, () => <Library ctx={ctx} initial={current} destination={target} connect={connect} remember={id => {current=id;target=undefined}}/>))
 }
 
 type Edit = (op:Change)=>Promise<void>
-function Library({initial,remember,ctx}:{ctx:Context;initial:string;remember:(id:string)=>void}) {
+function Library({initial,remember,ctx,destination,connect}:{
+  ctx:Context;initial:string;remember:(id:string)=>void;destination?:Destination;connect:ReturnType<typeof installReturn>
+}) {
   const [papers, set] = useState<Paper[]>()
   const [id, choose] = useState(initial)
   const [filter, search] = useState('')
@@ -50,6 +59,7 @@ function Library({initial,remember,ctx}:{ctx:Context;initial:string;remember:(id
   function edit(change:Change) {
     if (!paper) return Promise.resolve()
     const {id} = paper
+    if (change.kind==='thread') connect(change.session,paper)
     set(old=>old?.map(p=>p.id === id ? {...update(p,change), touched:Date.now()} : p))
     const result = queue.current.then(()=>save(id,change)).then(()=>{})
     queue.current = result.catch(e=>report(String(e)))
@@ -76,7 +86,7 @@ function Library({initial,remember,ctx}:{ctx:Context;initial:string;remember:(id
     if (!paper && papers) void add([...e.dataTransfer.files])
   }}>
     {error && <div className="er-error" role="alert">{error}<button onClick={()=>report('')}>关闭</button></div>}
-    {paper ? <Reader ctx={ctx} key={id} paper={paper} edit={edit} back={()=>select('')}/> : <>
+    {paper ? <Reader ctx={ctx} key={id} destination={destination} paper={paper} edit={edit} back={()=>select('')}/> : <>
       <header className="er-bar"><strong>论文阅读</strong>
         <input className="er-search" type="search" aria-label="搜索论文" placeholder="搜索标题或作者" value={filter} onChange={e=>search(e.target.value)}/>
         <input hidden ref={input} type="file" multiple accept=".pdf,application/pdf" onChange={e=>{
@@ -101,7 +111,7 @@ function Library({initial,remember,ctx}:{ctx:Context;initial:string;remember:(id
   </section>
 }
 
-function Reader({paper,edit,back,ctx}:{ctx:Context;paper:Paper;edit:Edit;back:()=>void}) {
+function Reader({paper,edit,back,ctx,destination}:{destination?:Destination;ctx:Context;paper:Paper;edit:Edit;back:()=>void}) {
   const [doc, load] = useState<PDFDocumentProxy>()
   const [crop, frame] = useState(false)
   const [page, turn] = useState(paper.place.page)
@@ -114,6 +124,14 @@ function Reader({paper,edit,back,ctx}:{ctx:Context;paper:Paper;edit:Edit;back:()
   const [editor, editing] = useState<Mark>()
   const [picked, pick] = useState<{items:Anchor[];x:number;y:number}>()
   const [removed, undo] = useState<Mark>()
+  useEffect(()=>{
+    if (!destination || destination.id!==paper.id) return
+    if(paper.sessions[0]!==destination.session) void edit({kind:'thread',session:destination.session})
+    panel('chat')
+    refs.jump(destination)
+    const source=paper.sources.find(s=>s.id===destination.source)
+    if(source) locate(source)
+  },[destination])
   function clear() { window.getSelection()?.removeAllRanges(); pick(undefined) }
   function locate(m:Anchor) {
     go({page:m.page, offset:Math.max(0,(m.boxes[0]?.y??0)-.11),focus:m})
