@@ -79,9 +79,24 @@
 .er-material>div{display:flex;align-items:center;border-radius:8px;background:var(--er-hover);margin-bottom:5px}
 .er-material button:first-child{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1;text-align:left}
 .er-mark p {font-size:14px;line-height:1.75}
-.hiddenCanvasElement[lang]{display:none}
+body:has(.er-root) > .hiddenCanvasElement[lang]{display:none}
 .er-root .er-chat-question{background:color-mix(in srgb,var(--er-fg) 6%,var(--er-bg))}
 .er-discussion .er-chat-bar select{max-width:100%}
 .er-crop{position:absolute;inset:0;cursor:crosshair;z-index:3;touch-action:none;background:#316fff08;overflow:hidden;user-select:none}
 .er-crop i{position:absolute;outline:2px solid #3369ff;box-shadow:0 0 0 4000px #14224333}
 .er-material small{display:block;color:var(--er-muted);padding:2px 3px 7px}
+.er-parallel{display:flex;flex-direction:column;overflow:hidden;padding:0}
+.er-parallel>.er-row{padding:10px 14px;border-bottom:1px solid var(--er-border);gap:8px}
+.er-parallel select{flex:1;min-width:0;text-overflow:ellipsis}
+.er-pairs{min-height:0;overflow:auto;user-select:text}
+.er-pair{padding:16px 18px;border-bottom:1px solid var(--er-border);overflow-wrap:anywhere}
+.er-pair p{font-size:15px;line-height:1.8;white-space:pre-wrap;margin:0 0 10px}
+.er-en{font:16px/1.5 Georgia,serif}
+.er-pair p+.er-en{color:var(--er-muted);font-size:14px;border-left:2px solid var(--er-border);padding-left:10px}
+.er-pair .er-row{margin:7px 0 0 -8px}
+.er-pair small{color:var(--er-muted);font-size:11px}
+.er-pair textarea{width:100%;min-height:114px;margin-top:10px;font-size:14px}
+@container (width < 900px){.er-title{display:none}}
+.er-range{padding:6px 13px;display:flex;gap:6px;align-items:center;flex-wrap:wrap;font-size:12px;color:var(--er-muted)}
+.er-range input{width:64px}
+.er-range button{color:var(--er-accent)}

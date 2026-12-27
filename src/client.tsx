@@ -4,6 +4,7 @@ import type { MainPanelId } from '@deepseek-ai/dsh-client-ui-layout/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar/client'
 import { useState, useEffect, useRef } from 'react'
+import { Parallel } from './Parallel.tsx'
 import { Discussion, useReferences } from './Discussion.tsx'
 import { MarkEditor, Notes } from './Notes.tsx'
 import type { Anchor, Mark } from './document.ts'
@@ -13,7 +14,7 @@ import { Pages, type Jump } from './Pages.tsx'
 import css from './reader.css'
 
 export const name = 'essayReader'
-export const inject = ['slots','layout','sessions','uiConversation','modelDirectories','workspaces','uiSession','uiWorkspace']
+export const inject = ['slots','layout','sessions','uiConversation','modelDirectories','remote','remote.models','workspaces','uiSession','uiWorkspace']
 const panel = 'essay-reader' as MainPanelId
 function Book({size = 18}: {size?:number}) {
   return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinejoin="round">
@@ -107,7 +108,8 @@ function Reader({paper,edit,back,ctx}:{ctx:Context;paper:Paper;edit:Edit;back:()
   const [jump, go] = useState<Jump>()
   const [zoom, scale] = useState(paper.place.zoom)
   const [title, rename] = useState<string>()
-  const [side, panel] = useState<'notes'|'chat'>()
+  const [side, panel] = useState<'notes'|'chat'|'parallel'>()
+  const [segment, target] = useState<Anchor>()
   const refs = useReferences(paper,()=>{panel('chat');clear()})
   const [editor, editing] = useState<Mark>()
   const [picked, pick] = useState<{items:Anchor[];x:number;y:number}>()
@@ -147,6 +149,10 @@ function Reader({paper,edit,back,ctx}:{ctx:Context;paper:Paper;edit:Edit;back:()
         <option value="0">适合宽度</option>
         {[0.75,1,1.25,1.5,1.75,2,2.5,3].map(v=><option key={v} value={v}>{v*100}%</option>)}
       </select>
+      <button disabled={!doc} aria-pressed={side==='parallel'} onClick={()=>{
+        target(undefined)
+        panel(side==='parallel' && !segment ? undefined : 'parallel')
+      }}>对照</button>
       <button aria-pressed={crop} disabled={!doc} title="在 PDF 上拖动，框选公式、插图或扫描内容" onClick={()=>{clear();frame(!crop)}}>{crop?'取消框选':'框选'}</button>
       <button aria-pressed={side==='notes'} onClick={()=>panel(side==='notes'?undefined:'notes')}>批注 {paper.marks.length+paper.pins.length||''}</button>
       <button aria-pressed={side==='chat'} onClick={()=>panel(side==='chat'?undefined:'chat')}>问 AI</button>
@@ -155,11 +161,13 @@ function Reader({paper,edit,back,ctx}:{ctx:Context;paper:Paper;edit:Edit;back:()
       <Pages onLoad={load} capture={crop?a=>{frame(false);refs.add([a])}:undefined} select={(items,x,y)=>pick(items.length ? {items,x,y}:undefined)} edit={note} paper={paper} jump={jump} onPage={turn} zoom={zoom} savePlace={place=>edit({kind:'position',place})}/>
       {picked && <div className="er-tools" style={{left:'clamp(150px,'+picked.x+'px,100% - 150px)',top:'min('+picked.y+'px, 100% - 57px)'}} onMouseDown={e=>e.preventDefault()}>
         <button onClick={()=>refs.add(picked.items)}>提问</button>
-        <button onClick={()=>refs.add(picked.items,'翻译引文，保留数学符号和专业术语。')}>翻译</button>
+        <button onClick={()=>{target(picked.items[0]); panel('parallel');clear()}}>翻译</button>
         <button onClick={()=>{for (const m of picked.items) edit({kind:'mark',value:mark(m)}); clear()}}>划线</button>
         <button onClick={()=>note(mark(picked.items[0]!))}>备注</button>
         <button onClick={()=>note(mark(picked.items[0]!,true))}>待问</button>
       </div>}
+      {side==='parallel' && doc && <Parallel ctx={ctx} paper={paper} page={page} doc={doc}
+        locate={locate} ask={refs.add} edit={edit} selected={segment}/>}
       <Discussion doc={doc} ctx={ctx} paper={paper} refs={refs} edit={edit} locate={locate}
         side={side} panel={panel}/>
       {side==='notes' && <aside className="er-aside">

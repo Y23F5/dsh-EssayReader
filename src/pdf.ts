@@ -2,10 +2,14 @@ import { getDocument, GlobalWorkerOptions } from 'pdfjs-dist'
 import { route, type Paper, type Change } from './document.ts'
 
 type Transport = { __DSH_TRANSPORT__?: { fetch: typeof fetch } }
-async function request(path: string, init: RequestInit = {}) {
+export async function request(path: string, init: RequestInit = {}) {
   const transport = (globalThis as Transport).__DSH_TRANSPORT__
   const url = new URL(route.slice(1) + path, document.baseURI).href
   const res = await (transport ? transport.fetch(url,init) : fetch(url, { cache:'no-store', ...init }))
+  if (!res.ok && path==='translate') {
+    if (res.status===422) throw Error('译文段落未对齐，请单独翻译该段')
+    throw Error('DSH 翻译请求失败 · '+res.status)
+  }
   if (!res.ok) throw Error('论文读取或保存失败 · DSH ' + res.status)
   return res
 }

@@ -6,6 +6,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { z } from 'zod'
+import { translate } from './translate.ts'
 import { route, update, type Paper } from './document.ts'
 
 export const name = 'essayReader'
@@ -20,9 +21,11 @@ const anchor = z.object({ page,text:z.string().min(1),boxes:z.array(box),image:z
 const mark = anchor.extend({ id:z.uuid(),color:z.enum(['gold','mint','blue','rose']),note:z.string(),question:z.boolean() })
 const source = anchor.extend({id:z.string().regex(/^R[0-9]+$/)})
 const pin = z.object({id:z.uuid(),session:z.string(),turn:z.int(),text:z.string(),refs:z.array(z.string())})
+const translation = z.object({key:z.string(),original:z.string(),model:z.string(),text:z.string(),personal:z.string().optional()})
 const paper = z.object({ id, title, author: z.string().max(2048), pages: page, touched: z.int(), place, marks:z.array(mark).default([]),
-  sessions:z.array(z.string()).default([]),sources:z.array(source).default([]),pins:z.array(pin).default([]) })
+  translations:z.array(translation).default([]),sessions:z.array(z.string()).default([]),sources:z.array(source).default([]),pins:z.array(pin).default([]) })
 const patch = z.object({ id, change: z.discriminatedUnion('kind', [
+  z.object({kind:z.literal('translations'),values:z.array(translation)}),
   z.object({kind:z.literal('thread'),session:z.string().min(1)}),
   z.object({kind:z.literal('sources'),items:z.array(source)}),
   z.object({kind:z.literal('pin'),pin}),
@@ -35,6 +38,7 @@ const patch = z.object({ id, change: z.discriminatedUnion('kind', [
 const invalid = () => new Response(null, { status: 400 })
 
 export async function apply(ctx: Context) {
+  translate(ctx)
   const root = dshPath('data', 'essay-reader', 'papers')
   const domain = await ctx.storageDomain.open({
     name: 'essay_reader', version: 1, layout: 'per-record', tables: { papers: { valueSchema: paper } },

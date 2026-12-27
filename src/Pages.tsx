@@ -29,7 +29,7 @@ function Sheet({ pdf, page, width, measure }: { pdf:PDFDocumentProxy; page:numbe
       // Match PDF.js's measuring canvas language even when DSH uses a CJK locale.
       await Promise.all([job.promise, p.getTextContent().then(content=>{
         if (stopped) return
-        container.lang = content.lang || ''
+        container.lang = content.lang || 'und'
         text = new TextLayer({ textContentSource:content, container, viewport:view })
         return text.render()
       })])
