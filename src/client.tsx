@@ -5,6 +5,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar/client'
 import { useState, useEffect, useRef } from 'react'
 import { installReturn, type Destination } from './return.tsx'
+import { useReading } from './reading.ts'
 import { Parallel } from './Parallel.tsx'
 import { Discussion, useReferences } from './Discussion.tsx'
 import { MarkEditor, Notes } from './Notes.tsx'
@@ -260,8 +261,9 @@ function Reader({
   const [jump, go] = useState<Jump>()
   const [zoom, scale] = useState(paper.place.zoom)
   const [title, rename] = useState<string>()
-  const [side, panel] = useState<'notes' | 'chat' | 'parallel'>()
+  const [side, panel] = useState<'notes' | 'chat' | 'parallel' | undefined>('parallel')
   const [segment, target] = useState<Anchor[]>()
+  const reading = useReading(doc, side === 'parallel' && !crop, page, segment)
   const refs = useReferences(
     paper,
     () => {
@@ -297,6 +299,8 @@ function Reader({
     return { ...item, id: crypto.randomUUID(), color: 'gold', note: '', question }
   }
   function move(n: number) {
+    reading.clear()
+    target(undefined)
     go({ page: Math.min(Math.max(1, n), paper.pages) })
   }
   function changeZoom(n: number) {
@@ -394,6 +398,7 @@ function Reader({
       </header>
       <div className="er-body">
         <Pages
+          reading={reading}
           onLoad={load}
           capture={
             crop
@@ -445,13 +450,18 @@ function Reader({
         {side === 'parallel' && doc && (
           <Parallel
             ctx={ctx}
+            reading={reading}
             paper={paper}
-            page={page}
+            page={reading.displayPage}
             doc={doc}
             locate={locate}
             ask={refs.add}
             edit={edit}
             selected={segment}
+            whole={() => {
+              target(undefined)
+              reading.clear()
+            }}
           />
         )}
         <Discussion

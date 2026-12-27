@@ -3,6 +3,8 @@ import { TextLayer, type PDFDocumentProxy, type RenderTask } from 'pdfjs-dist'
 import { Crop } from './Crop.tsx'
 import { Paint, selection } from './Notes.tsx'
 import type { Anchor, Mark, Paper, Place } from './document.ts'
+import { measureRows, type Reading } from './reading.ts'
+import { sentences } from './sentences.ts'
 import { openPDF } from './pdf.ts'
 
 type Size = { width: number; height: number }
@@ -11,7 +13,9 @@ function Sheet({
   page,
   width,
   measure,
+  reading,
 }: {
+  reading: Reading
   pdf: PDFDocumentProxy
   page: number
   width: number
@@ -20,6 +24,23 @@ function Sheet({
   const canvas = useRef<HTMLCanvasElement>(null)
   const layer = useRef<HTMLDivElement>(null)
   const [error, report] = useState('')
+  const [textLayer, ready] = useState<TextLayer>()
+  useEffect(() => {
+    if (!textLayer || !reading.enabled) return
+    let stopped = false
+    void sentences(pdf, page)
+      .then((rows) => {
+        if (!stopped && layer.current)
+          reading.measure(page, measureRows(rows, layer.current, textLayer.textDivs))
+      })
+      .catch((e) => {
+        if (!stopped) report(String(e))
+      })
+    return () => {
+      stopped = true
+      reading.measure(page, undefined)
+    }
+  }, [pdf, page, textLayer, reading.enabled])
   useEffect(() => {
     let stopped = false,
       job: RenderTask | undefined,
@@ -45,7 +66,10 @@ function Sheet({
           if (stopped) return
           container.lang = content.lang || 'und'
           text = new TextLayer({ textContentSource: content, container, viewport: view })
-          return text.render()
+          const mounted = text
+          return mounted.render().then(() => {
+            if (!stopped) ready(mounted)
+          })
         }),
       ])
     }
@@ -73,6 +97,7 @@ export type Jump = { page: number; offset?: number; focus?: Anchor }
 export function Pages({
   paper,
   savePlace,
+  reading,
   jump,
   onPage,
   zoom,
@@ -81,6 +106,7 @@ export function Pages({
   capture,
   onLoad,
 }: {
+  reading: Reading
   capture?: (a: Anchor) => void
   onLoad: (pdf: PDFDocumentProxy) => void
   select: (a: Anchor[], x: number, y: number) => void
@@ -168,6 +194,26 @@ export function Pages({
     const elem = scroll.current!.children[jump.page - 1] as HTMLElement
     if (elem) scroll.current!.scrollTop = elem.offsetTop - 12 + elem.offsetHeight * (jump.offset ?? 0)
   }, [jump, pdf, !!width])
+  const match = reading.focus
+  useLayoutEffect(() => {
+    if (!match || match.from === 'pdf') return
+    const root = scroll.current!
+    const elem = root.children[match.row.page - 1] as HTMLElement
+    const box = reading.anchor(match.row).boxes[0]
+    if (!elem || !box) return
+    const top = elem.offsetTop + box.y * elem.offsetHeight,
+      left = elem.offsetLeft + box.x * elem.offsetWidth
+    if (top < root.scrollTop + 8 || top + box.h * elem.offsetHeight > root.scrollTop + root.clientHeight - 8)
+      root.scrollTop = top - root.clientHeight * 0.32
+    if (left < root.scrollLeft || left + box.w * elem.offsetWidth > root.scrollLeft + root.clientWidth)
+      root.scrollLeft = left - root.clientWidth * 0.2
+  }, [match, zoom, width])
+  function sentenceAt(target: EventTarget, x: number, y: number) {
+    const el = (target as HTMLElement).closest<HTMLElement>('.er-page')
+    if (!el || capture || !reading.enabled) return
+    const r = el.getBoundingClientRect()
+    return reading.hit(Number(el.dataset.page), (x - r.x) / r.width, (y - r.y) / r.height)
+  }
   function scrolled() {
     const root = scroll.current!
     if (!pdf || !root.firstElementChild) return
@@ -201,7 +247,17 @@ export function Pages({
         }
       }}
       tabIndex={0}
-      onPointerDown={() => select([], 0, 0)}
+      onPointerMove={(e) => {
+        if (reading.enabled && !e.buttons) reading.point(sentenceAt(e.target, e.clientX, e.clientY), 'pdf')
+      }}
+      onPointerLeave={() => reading.point(undefined, 'pdf')}
+      onPointerDown={() => {
+        select([], 0, 0)
+        reading.point(undefined, 'pdf')
+      }}
+      onWheel={() => {
+        if (reading.enabled && !reading.lock) reading.point(undefined, 'pdf')
+      }}
       onPointerUp={(e) => {
         if (e.button !== 0) return
         const root = e.currentTarget
@@ -221,7 +277,10 @@ export function Pages({
             m.page === Number(elem.dataset.page) &&
             m.boxes.some((b) => x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h),
         )
+        const sentence = sentenceAt(e.target, e.clientX, e.clientY)
         if (mark) edit(mark)
+        else if (sentence) reading.click(sentence, 'pdf')
+        else if (reading.enabled) reading.clear()
       }}
     >
       {error ? (
@@ -231,6 +290,12 @@ export function Pages({
       ) : (
         Array.from({ length: pdf.numPages }, (_, i) => {
           const page = i + 1
+          const active = match?.row
+          const paired =
+            active && (active.page === page || active.other?.anchor.page === page)
+              ? (reading.visible.get(page)?.find((s) => s.key === active.key) ??
+                (active.page === page ? active : active.other?.anchor))
+              : undefined
           const size = sizes[page] ?? sizes[1]!
           const w = zoom ? size.width * zoom : Math.max(180, Math.min(width - 36, 1040))
           return (
@@ -240,6 +305,21 @@ export function Pages({
               data-page={page}
               style={{ width: w, height: (w * size.height) / size.width }}
             >
+              {paired && visible.has(page) && (
+                <div className="er-match" data-match={active?.key}>
+                  {paired.boxes.map((b, i) => (
+                    <i
+                      key={i}
+                      style={{
+                        top: b.y * 100 + '%',
+                        left: b.x * 100 + '%',
+                        width: b.w * 100 + '%',
+                        height: b.h * 100 + '%',
+                      }}
+                    />
+                  ))}
+                </div>
+              )}
               {visible.has(page) && capture && <Crop page={page} capture={capture} />}
               {visible.has(page) && (
                 <Paint
@@ -249,6 +329,7 @@ export function Pages({
               )}
               {visible.has(page) && (
                 <Sheet
+                  reading={reading}
                   pdf={pdf}
                   page={page}
                   width={w}

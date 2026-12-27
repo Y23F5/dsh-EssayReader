@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useLayoutEffect, useEffect, useMemo, useRef, useState } from 'react'
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
 import type { PDFDocumentProxy } from 'pdfjs-dist'
 import type { Anchor, Change, Paper, Translation } from './document.ts'
 import { sentences, sourceOf, type Sentence } from './sentences.ts'
+import type { Reading } from './reading.ts'
 import type { Line } from './alignment.ts'
 import { request } from './pdf.ts'
 
@@ -16,10 +17,14 @@ type Props = {
   locate: (a: Anchor) => void
   ask: (a: Anchor[]) => void
   edit: (change: Change) => Promise<void>
+  reading: Reading
+  whole: () => void
   selected?: Anchor[]
 }
-export function Parallel({ ctx, paper, page, doc, locate, ask, edit, selected }: Props) {
-  const [rows, show] = useState<Sentence[]>([])
+export function Parallel({ ctx, paper, page, doc, locate, ask, edit, selected, reading, whole }: Props) {
+  const { rows, focus, lock } = reading
+  const [bilingual, toggle] = useState(false)
+  const [scope, expand] = useState(false)
   const [issues, flag] = useState(new Set<string>())
   const [models, catalog] = useState<Model[]>([])
   const [index, choose] = useState(0)
@@ -53,36 +58,19 @@ export function Parallel({ ctx, paper, page, doc, locate, ask, edit, selected }:
     return () => current.current?.abort()
   }, [ctx])
   useEffect(() => {
-    let active = true
     range(page)
-    show([])
-    change(undefined)
-    list.current?.scrollTo(0, 0)
-    const onPage = selected
-      ? Promise.all(
-          selected.map(async (a) => {
-            const all = await sentences(doc, a.page)
-            return all.filter((s) =>
-              s.boxes.some((b) =>
-                a.boxes.some(
-                  (m) =>
-                    Math.min(b.x + b.w, m.x + m.w) - Math.max(b.x, m.x) > Math.min(b.w, m.w) * 0.15 &&
-                    Math.min(b.y + b.h, m.y + m.h) - Math.max(b.y, m.y) > Math.min(b.h, m.h) * 0.45,
-                ),
-              ),
-            )
-          }),
-        ).then((groups) => Array.from(new Map(groups.flat().map((s) => [s.key, s])).values()))
-      : sentences(doc, page)
-    onPage
-      .then((items) => {
-        if (active) show(items)
-      })
-      .catch((e) => tell(String(e)))
-    return () => {
-      active = false
-    }
+    if (!focus) list.current?.scrollTo(0, 0)
   }, [doc, page, selected])
+  useLayoutEffect(() => {
+    if (!focus || (focus.from === 'translation' && !lock)) return
+    const root = list.current!
+    const target = root.querySelector<HTMLElement>('[data-sentence="' + focus.row.key + '"]')
+    if (!target) return
+    const box = target.getBoundingClientRect(),
+      frame = root.getBoundingClientRect()
+    if (box.top < frame.top + 12 || box.bottom > frame.bottom - 12)
+      root.scrollTop += box.top - frame.top - frame.height * 0.3
+  }, [focus, rows, bilingual, pending?.key])
   const records = useMemo(() => new Map(paper.translations.map((t) => [t.key, t])), [paper.translations])
   const lookup = (s: Sentence) =>
     records.get(s.key)?.source.text === s.text ? records.get(s.key) : undefined
@@ -151,9 +139,82 @@ export function Parallel({ ctx, paper, page, doc, locate, ask, edit, selected }:
       start(false)
     }
   }
+
+  const active = rows.find((s) => s.key === lock?.row.key)
+  const value = active && lookup(active)
+  const done = content.length - missing.length
+  const groups: Sentence[][] = []
+  for (const row of rows) {
+    const group = groups.at(-1)
+    if (group && group[0]!.group === row.group) group.push(row)
+    else groups.push([row])
+  }
+  const number = active ? content.indexOf(active) + 1 : 0
+  const failed = content.filter((s) => issues.has(s.key))
+  function move(delta: number) {
+    if (!active) return
+    const row = rows[rows.indexOf(active) + delta]
+    if (row) {
+      change(undefined)
+      reading.click(row, 'step')
+    }
+  }
+  function draw(row: Sentence) {
+    const translation = lookup(row)
+    const here = focus?.row.key === row.key
+    const label =
+      row.kind === 'formula'
+        ? '公式 ' + (row.text.match(/\(\d+\)$/)?.[0] ?? '')
+        : translation?.personal || translation?.text || row.text
+    return (
+      <span className="er-unit" key={row.key}>
+        <span
+          role="button"
+          tabIndex={0}
+          data-sentence={row.key}
+          data-kind={row.kind}
+          data-active={here}
+          aria-pressed={lock?.row.key === row.key}
+          data-original={!translation}
+          className="er-sentence"
+          title={translation?.model}
+          onPointerMove={(e) => {
+            if (!e.buttons) reading.point(row, 'translation')
+          }}
+          onPointerLeave={() => reading.point(undefined, 'translation')}
+          onClick={() => {
+            if (!window.getSelection()?.isCollapsed) return
+            if (lock?.row.key !== row.key) change(undefined)
+            reading.click(row, 'translation')
+          }}
+          onFocus={(e) => {
+            if (e.target.matches(':focus-visible')) reading.point(row, 'translation')
+          }}
+          onBlur={() => reading.point(undefined, 'translation')}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault()
+              reading.click(row, 'translation')
+            }
+          }}
+        >
+          {row.other && <small className="er-continuation">跨页</small>}
+          {translation?.personal && (
+            <span className="er-edited" aria-label="个人改译">
+              ✎{' '}
+            </span>
+          )}
+          {label}
+          {issues.has(row.key) && <small className="er-review"> 核对</small>}
+          {bilingual && translation && <span className="er-origin">{row.text}</span>}
+        </span>
+        {!translation || row.kind === 'formula' ? ' ' : null}
+      </span>
+    )
+  }
   return (
-    <aside className="er-aside er-parallel">
-      <div className="er-row">
+    <aside className="er-aside er-parallel" aria-label="双语对照">
+      <div className="er-row er-translator">
         <select
           aria-label="翻译模型"
           disabled={busy}
@@ -170,16 +231,26 @@ export function Parallel({ ctx, paper, page, doc, locate, ask, edit, selected }:
           <button onClick={() => current.current?.abort()}>停止</button>
         ) : (
           <button
-            disabled={!model || !content.length}
+            disabled={!model || !content.length || reading.loading}
             className="er-primary"
             onClick={() => void run(missing.length ? missing : content)}
           >
-            {missing.length ? '翻译' : '重译'}
-            {selected ? '选段' : '本页'}
+            {done === 0 ? '翻译' : missing.length ? '继续翻译' : '重译'}
+            {selected ? '选句' : '本页'}
+          </button>
+        )}
+        {!selected && (
+          <button
+            title="翻译页码范围"
+            aria-label="翻译页码范围"
+            aria-expanded={scope}
+            onClick={() => expand((v) => !v)}
+          >
+            ⌄
           </button>
         )}
       </div>
-      {!selected && (
+      {scope && !selected && (
         <div className="er-range">
           第 {page} 页至{' '}
           <input
@@ -198,84 +269,130 @@ export function Parallel({ ctx, paper, page, doc, locate, ask, edit, selected }:
             }}
           />{' '}
           页
-          {until > page && (
-            <button disabled={!model || busy} onClick={() => void run(missing, until)}>
-              翻译范围内未译句子
-            </button>
-          )}
+          <button
+            disabled={!model || busy || until <= page}
+            onClick={() => {
+              expand(false)
+              void run(missing, until)
+            }}
+          >
+            翻译未译句子
+          </button>
         </div>
       )}
-      {status && (
+      <div className="er-reading-bar">
+        {selected ? <button onClick={whole}>‹ 回到整页</button> : <span>第 {page} 页</span>}
+        <span>
+          {done} / {content.length} 句
+        </span>
+        <button className="er-toggle" aria-pressed={bilingual} onClick={() => toggle((b) => !b)}>
+          逐句附原文
+        </button>
+      </div>
+      {!!(status || reading.error) && (
         <div className="er-hint" role="status">
-          {status}
+          {status || reading.error}
         </div>
       )}
-      <div className="er-pairs" ref={list}>
-        {!rows.length && <div className="er-hint">当前页缺少可选文字时，可用框选提问。</div>}
-        {rows.map((a, i) => {
-          if (a.kind === 'formula')
-            return (
-              <button key={a.key} className="er-formula" onClick={() => locate(a)}>
-                原页公式 {a.text.match(/\(\d+\)$/)?.[0]} ↗
+      {!!failed.length && (
+        <div className="er-review">
+          {failed.length} 句的编号或数字需要核对{' '}
+          <button disabled={busy || !model} onClick={() => void run(failed)}>
+            重译这些句子
+          </button>
+        </div>
+      )}
+      <div className="er-pairs" ref={list} data-bilingual={bilingual}>
+        {!rows.length && (
+          <div className="er-hint">
+            {reading.loading ? '正在定位原句…' : '此处未提取到文字，可用框选提问。'}
+          </div>
+        )}
+        {groups.map((group) => (
+          <p className={'er-paragraph er-block-' + group[0]!.kind} key={group[0]!.group}>
+            {group.map(draw)}
+          </p>
+        ))}
+      </div>
+      <footer className="er-reading-foot">
+        {active ? (
+          <>
+            <div className="er-row">
+              <button aria-label="上一句" disabled={active === rows[0]} onClick={() => move(-1)}>
+                ‹
               </button>
-            )
-          const t = lookup(a)
-          return (
-            <article key={a.page + '-' + i} className="er-pair">
-              {issues.has(a.key) && <small>编号或数字未对齐，可单句重译</small>}
-              {t && <p>{t.personal || t.text}</p>}
-              <div className="er-en">{a.text}</div>
-              {pending && t && pending.key === t.key && (
-                <form
-                  onSubmit={(e) => {
-                    e.preventDefault()
-                    void edit({
-                      kind: 'translations',
-                      values: [{ ...t, personal: pending.value.trim() || undefined }],
-                    })
-                    change(undefined)
-                  }}
+              <span>{number ? number + ' / ' + content.length : '公式'}</span>
+              <button aria-label="下一句" disabled={active === rows.at(-1)} onClick={() => move(1)}>
+                ›
+              </button>
+              {active.kind !== 'formula' && (
+                <button disabled={busy || !model} onClick={() => void run([active])}>
+                  {value ? '重译' : '翻译'}
+                </button>
+              )}
+              {value && (
+                <button
+                  disabled={busy}
+                  onClick={() => change({ key: value.key, value: value.personal ?? value.text })}
                 >
-                  <textarea
-                    value={pending.value}
-                    autoFocus
-                    onChange={(e) => change({ ...pending, value: e.target.value })}
-                  />
+                  改译
+                </button>
+              )}
+              <button onClick={() => ask([reading.anchor(active)])}>提问</button>
+              <button title="原文定位" onClick={() => locate(reading.anchor(active))}>
+                定位
+              </button>
+              <button
+                aria-label="取消固定"
+                onClick={() => {
+                  change(undefined)
+                  reading.clear()
+                }}
+              >
+                ×
+              </button>
+            </div>
+            {value && pending?.key === value.key && (
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault()
+                  await edit({
+                    kind: 'translations',
+                    values: [
+                      {
+                        ...value,
+                        personal:
+                          pending.value.trim() === value.text ? undefined : pending.value.trim() || undefined,
+                      },
+                    ],
+                  })
+                  change(undefined)
+                }}
+              >
+                <textarea
+                  aria-label="编辑本句译文"
+                  value={pending.value}
+                  autoFocus
+                  onChange={(e) => change({ ...pending, value: e.target.value })}
+                />
+                <div className="er-row">
+                  {value.personal && (
+                    <button type="button" onClick={() => change({ ...pending, value: value.text })}>
+                      恢复机译
+                    </button>
+                  )}
                   <button type="button" onClick={() => change(undefined)}>
                     取消
                   </button>
-                  <button>保存改译</button>
-                </form>
-              )}
-              <div className="er-row">
-                <button onClick={() => locate(a)}>第 {a.page} 页 ↗</button>
-                <button onClick={() => ask([sourceOf(a)])}>提问</button>
-                <button disabled={busy || !model} onClick={() => void run([a])}>
-                  {t ? '重译' : '翻译'}
-                </button>
-                {t && (
-                  <button disabled={busy} onClick={() => change({ key: t.key, value: t.personal ?? t.text })}>
-                    改译
-                  </button>
-                )}
-                {t?.personal && (
-                  <button
-                    onClick={() => edit({ kind: 'translations', values: [{ ...t, personal: undefined }] })}
-                  >
-                    恢复机译
-                  </button>
-                )}
-              </div>
-              {t && (
-                <small>
-                  {t.personal ? '个人改译 · ' : ''}
-                  {t.model}
-                </small>
-              )}
-            </article>
-          )
-        })}
-      </div>
+                  <button className="er-primary">保存改译</button>
+                </div>
+              </form>
+            )}
+          </>
+        ) : (
+          <span>悬停对照原句，点击固定</span>
+        )}
+      </footer>
     </aside>
   )
 }
