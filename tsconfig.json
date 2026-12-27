@@ -14,5 +14,5 @@
     "noUnusedParameters": true,
     "skipLibCheck": true
   },
-  "files": ["src/types.d.ts", "src/client.tsx", "src/host.ts"]
+  "files": ["src/types.d.ts", "src/client.tsx"]
 }
