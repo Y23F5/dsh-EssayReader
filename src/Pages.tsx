@@ -25,8 +25,13 @@ function Sheet({ pdf, page, width, measure }: { pdf:PDFDocumentProxy; page:numbe
       surface.height = Math.floor(view.height * ratio)
       job = p.render({ canvas: surface, viewport:view, transform:[ratio,0,0,ratio,0,0] })
       container.style.setProperty('--total-scale-factor',String(scale * p.userUnit))
-      text = new TextLayer({ textContentSource:p.streamTextContent(), container, viewport:view })
-      await Promise.all([text.render(), job.promise])
+      // Match PDF.js's measuring canvas language even when DSH uses a CJK locale.
+      await Promise.all([job.promise, p.getTextContent().then(content=>{
+        if (stopped) return
+        container.lang = content.lang || ''
+        text = new TextLayer({ textContentSource:content, container, viewport:view })
+        return text.render()
+      })])
     }
     render().catch(e => { if (!stopped) report(String(e)) })
     return () => {
@@ -128,7 +133,7 @@ export function Pages({paper, savePlace, jump, onPage, zoom, select, edit}: {
     clearTimeout(timer.current)
     timer.current = window.setTimeout(() => { timer.current = undefined; save.current(pos.current) },350)
   }
-  return <div className="er-pages" ref={scroll} onScroll={scrolled} tabIndex={0} onPointerDown={()=>select([],0,0)}
+  return <div className="er-pages" ref={scroll} onScroll={e=>{if(e.target===scroll.current) {scrolled(); select([],0,0)}}} tabIndex={0} onPointerDown={()=>select([],0,0)}
     onPointerUp={e=>{
       if (e.button !== 0) return
       const root = e.currentTarget

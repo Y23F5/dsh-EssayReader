@@ -55,7 +55,7 @@ export function MarkEditor({mark, onSave, close}: {mark:Mark; onSave:(value:Mark
   </form>
 }
 
-export function Notes({paper,locate,edit,remove}: {paper:Paper;locate:(m:Anchor)=>void;edit:(m:Mark)=>void;remove:(m:Mark)=>void}) {
+export function Notes({paper,locate,edit,remove,ask}: {ask:(m:Mark)=>void;paper:Paper;locate:(m:Anchor)=>void;edit:(m:Mark)=>void;remove:(m:Mark)=>void}) {
   const [waiting, filter] = useState(false)
   const marks = paper.marks.filter(m=>!waiting || m.question)
     .sort((a,b)=>a.page-b.page || (a.boxes[0]?.y??0)-(b.boxes[0]?.y??0))
@@ -66,7 +66,7 @@ export function Notes({paper,locate,edit,remove}: {paper:Paper;locate:(m:Anchor)
     {marks.map(m=><article className="er-mark" key={m.id} data-color={m.color}>
       <button className="er-locate" onClick={()=>locate(m)}>第 {m.page} 页 {m.question?' · 待问':''}<blockquote>{m.text}</blockquote></button>
       {m.note && <p>{m.note}</p>}
-      <div className="er-row"><button onClick={()=>edit(m)}>编辑</button>
+      <div className="er-row"><button onClick={()=>ask(m)}>提问</button><button onClick={()=>edit(m)}>编辑</button>
         <button onClick={()=>remove(m)}>取消划线</button></div>
     </article>)}
   </>

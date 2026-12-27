@@ -18,8 +18,15 @@ const coord = z.number().min(0).max(1)
 const box = z.object({ x:coord,y:coord,w:coord,h:coord })
 const anchor = z.object({ page,text:z.string().min(1),boxes:z.array(box) })
 const mark = anchor.extend({ id:z.uuid(),color:z.enum(['gold','mint','blue','rose']),note:z.string(),question:z.boolean() })
-const paper = z.object({ id, title, author: z.string().max(2048), pages: page, touched: z.int(), place, marks:z.array(mark).default([]) })
+const source = anchor.extend({id:z.string().regex(/^R[0-9]+$/)})
+const pin = z.object({id:z.uuid(),session:z.string(),turn:z.int(),text:z.string(),refs:z.array(z.string())})
+const paper = z.object({ id, title, author: z.string().max(2048), pages: page, touched: z.int(), place, marks:z.array(mark).default([]),
+  sessions:z.array(z.string()).default([]),sources:z.array(source).default([]),pins:z.array(pin).default([]) })
 const patch = z.object({ id, change: z.discriminatedUnion('kind', [
+  z.object({kind:z.literal('thread'),session:z.string().min(1)}),
+  z.object({kind:z.literal('sources'),items:z.array(source)}),
+  z.object({kind:z.literal('pin'),pin}),
+  z.object({kind:z.literal('unpin'),id:z.uuid()}),
   z.object({kind:z.literal('mark'),value:mark}),
   z.object({kind:z.literal('unmark'),id:z.uuid()}),
   z.object({ kind: z.literal('position'), place }),
@@ -57,6 +64,10 @@ export async function apply(ctx: Context) {
     return write(async () => {
       const current = papers.get(id)
       if (!current || (change.kind === 'position' && change.place.page > current.pages)) return invalid()
+      if (change.kind === 'sources' && change.items.some(s => {
+        const prior = current.sources.find(item=>item.id===s.id)
+        return s.page > current.pages || (prior && JSON.stringify(prior) !== JSON.stringify(s))
+      })) return new Response(null,{status:409})
       const next = { ...update(current, change), touched: Date.now() }
       await papers.put(id, next)
       return Response.json(next)

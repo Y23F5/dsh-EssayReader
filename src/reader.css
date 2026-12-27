@@ -74,3 +74,11 @@
   .er-title{display:none}
   .er-bar{padding:7px;gap:2px;overflow-x:auto}
 }
+.er-discussion:not([hidden]){display:flex;flex-direction:column;padding:0}
+.er-material{overflow:auto;flex:none;max-height:25%;padding:10px 10px 0}
+.er-material>div{display:flex;align-items:center;border-radius:8px;background:var(--er-hover);margin-bottom:5px}
+.er-material button:first-child{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1;text-align:left}
+.er-mark p {font-size:14px;line-height:1.75}
+.hiddenCanvasElement[lang]{display:none}
+.er-root .er-chat-question{background:color-mix(in srgb,var(--er-fg) 6%,var(--er-bg))}
+.er-discussion .er-chat-bar select{max-width:100%}

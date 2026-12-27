@@ -3,6 +3,7 @@ import type { MainPanelId } from '@deepseek-ai/dsh-client-ui-layout/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar/client'
 import { useState, useEffect, useRef } from 'react'
+import { Discussion, useReferences } from './Discussion.tsx'
 import { MarkEditor, Notes } from './Notes.tsx'
 import type { Anchor, Mark } from './document.ts'
 import { type Change, type Paper, update } from './document.ts'
@@ -11,7 +12,7 @@ import { Pages, type Jump } from './Pages.tsx'
 import css from './reader.css'
 
 export const name = 'essayReader'
-export const inject = ['slots', 'layout']
+export const inject = ['slots','layout','sessions','uiConversation','modelDirectories','workspaces','uiSession','uiWorkspace']
 const panel = 'essay-reader' as MainPanelId
 function Book({size = 18}: {size?:number}) {
   return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinejoin="round">
@@ -29,11 +30,11 @@ export function apply(ctx:Context) {
   ctx.slots.inject('sidebar.panellist', () => ctx.slots.register(
     { name:'sidebar.panellist',id:panel,label:'论文阅读',order:6 }, ({size}) => <Book size={size}/>))
   ctx.slots.inject('main', () => ctx.slots.register(
-    { name:'main',key:panel }, () => <Library initial={current} remember={id => current=id}/>))
+    { name:'main',key:panel }, () => <Library ctx={ctx} initial={current} remember={id => current=id}/>))
 }
 
-type Edit = (op:Change)=>void
-function Library({initial,remember}:{initial:string;remember:(id:string)=>void}) {
+type Edit = (op:Change)=>Promise<void>
+function Library({initial,remember,ctx}:{ctx:Context;initial:string;remember:(id:string)=>void}) {
   const [papers, set] = useState<Paper[]>()
   const [id, choose] = useState(initial)
   const [filter, search] = useState('')
@@ -45,10 +46,12 @@ function Library({initial,remember}:{initial:string;remember:(id:string)=>void})
   const paper = papers?.find(p=>p.id === id)
   function select(value:string) { remember(value); choose(value) }
   function edit(change:Change) {
-    if (!paper) return
+    if (!paper) return Promise.resolve()
     const {id} = paper
     set(old=>old?.map(p=>p.id === id ? {...update(p,change), touched:Date.now()} : p))
-    queue.current = queue.current.then(()=>save(id,change)).then(()=>{}).catch(e=>report(String(e)))
+    const result = queue.current.then(()=>save(id,change)).then(()=>{})
+    queue.current = result.catch(e=>report(String(e)))
+    return result
   }
   async function add(files:File[]) {
     if (!files.length || progress) return
@@ -71,7 +74,7 @@ function Library({initial,remember}:{initial:string;remember:(id:string)=>void})
     if (!paper && papers) void add([...e.dataTransfer.files])
   }}>
     {error && <div className="er-error" role="alert">{error}<button onClick={()=>report('')}>关闭</button></div>}
-    {paper ? <Reader key={id} paper={paper} edit={edit} back={()=>select('')}/> : <>
+    {paper ? <Reader ctx={ctx} key={id} paper={paper} edit={edit} back={()=>select('')}/> : <>
       <header className="er-bar"><strong>论文阅读</strong>
         <input className="er-search" type="search" aria-label="搜索论文" placeholder="搜索标题或作者" value={filter} onChange={e=>search(e.target.value)}/>
         <input hidden ref={input} type="file" multiple accept=".pdf,application/pdf" onChange={e=>{
@@ -96,12 +99,13 @@ function Library({initial,remember}:{initial:string;remember:(id:string)=>void})
   </section>
 }
 
-function Reader({paper,edit,back}:{paper:Paper;edit:Edit;back:()=>void}) {
+function Reader({paper,edit,back,ctx}:{ctx:Context;paper:Paper;edit:Edit;back:()=>void}) {
   const [page, turn] = useState(paper.place.page)
   const [jump, go] = useState<Jump>()
   const [zoom, scale] = useState(paper.place.zoom)
   const [title, rename] = useState<string>()
-  const [side, panel] = useState<'notes'>()
+  const [side, panel] = useState<'notes'|'chat'>()
+  const refs = useReferences(paper,()=>{panel('chat');clear()})
   const [editor, editing] = useState<Mark>()
   const [picked, pick] = useState<{items:Anchor[];x:number;y:number}>()
   const [removed, undo] = useState<Mark>()
@@ -140,20 +144,35 @@ function Reader({paper,edit,back}:{paper:Paper;edit:Edit;back:()=>void}) {
         <option value="0">适合宽度</option>
         {[0.75,1,1.25,1.5,1.75,2,2.5,3].map(v=><option key={v} value={v}>{v*100}%</option>)}
       </select>
-      <button aria-pressed={side==='notes'} onClick={()=>panel(side==='notes'?undefined:'notes')}>批注 {paper.marks.length||''}</button>
+      <button aria-pressed={side==='notes'} onClick={()=>panel(side==='notes'?undefined:'notes')}>批注 {paper.marks.length+paper.pins.length||''}</button>
+      <button aria-pressed={side==='chat'} onClick={()=>panel(side==='chat'?undefined:'chat')}>问 AI</button>
     </header>
     <div className="er-body">
       <Pages select={(items,x,y)=>pick(items.length ? {items,x,y}:undefined)} edit={note} paper={paper} jump={jump} onPage={turn} zoom={zoom} savePlace={place=>edit({kind:'position',place})}/>
       {picked && <div className="er-tools" style={{left:'clamp(150px,'+picked.x+'px,100% - 150px)',top:'min('+picked.y+'px, 100% - 57px)'}} onMouseDown={e=>e.preventDefault()}>
+        <button onClick={()=>refs.add(picked.items)}>提问</button>
+        <button onClick={()=>refs.add(picked.items,'翻译引文，保留数学符号和专业术语。')}>翻译</button>
         <button onClick={()=>{for (const m of picked.items) edit({kind:'mark',value:mark(m)}); clear()}}>划线</button>
         <button onClick={()=>note(mark(picked.items[0]!))}>备注</button>
         <button onClick={()=>note(mark(picked.items[0]!,true))}>待问</button>
       </div>}
+      <Discussion ctx={ctx} paper={paper} refs={refs} edit={edit} locate={locate}
+        side={side} panel={panel}/>
       {side==='notes' && <aside className="er-aside">
         {editor && <MarkEditor key={editor.id} mark={editor} close={()=>editing(undefined)}
           onSave={value=>{edit({kind:'mark',value}); editing(undefined)}}/>}
         {removed && <div className="er-row">已取消划线<button onClick={()=>{edit({kind:'mark',value:removed});undo(undefined)}}>撤销</button></div>}
-        <Notes paper={paper} locate={locate} edit={note} remove={m=>{edit({kind:'unmark',id:m.id});undo(m);editing(undefined)}}/>
+        <Notes ask={m=>refs.add([m],m.note)} paper={paper} locate={locate} edit={note} remove={m=>{edit({kind:'unmark',id:m.id});undo(m);editing(undefined)}}/>
+        {paper.pins.map(pin=><article key={pin.id} className="er-mark" data-color="blue">
+          <button className="er-locate" onClick={()=>{edit({kind:'thread',session:pin.session});refs.jump({session:pin.session,turn:pin.turn});panel('chat')}}>
+            进入第 {pin.turn} 轮问答 ↗
+          </button>
+          <p>{pin.text}</p>
+          <div className="er-row">{pin.refs.map(id=><button key={id} onClick={()=>{
+            const source=paper.sources.find(s=>s.id===id)
+            if (source) locate(source)
+          }}>[{id}]</button>)}<button onClick={()=>edit({kind:'unpin',id:pin.id})}>移出页边</button></div>
+        </article>)}
       </aside>}
     </div>
   </>
