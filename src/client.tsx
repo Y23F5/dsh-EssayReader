@@ -3,6 +3,8 @@ import type { MainPanelId } from '@deepseek-ai/dsh-client-ui-layout/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar/client'
 import { useState, useEffect, useRef } from 'react'
+import { MarkEditor, Notes } from './Notes.tsx'
+import type { Anchor, Mark } from './document.ts'
 import { type Change, type Paper, update } from './document.ts'
 import { list, importPDF, save, release } from './pdf.ts'
 import { Pages, type Jump } from './Pages.tsx'
@@ -99,6 +101,22 @@ function Reader({paper,edit,back}:{paper:Paper;edit:Edit;back:()=>void}) {
   const [jump, go] = useState<Jump>()
   const [zoom, scale] = useState(paper.place.zoom)
   const [title, rename] = useState<string>()
+  const [side, panel] = useState<'notes'>()
+  const [editor, editing] = useState<Mark>()
+  const [picked, pick] = useState<{items:Anchor[];x:number;y:number}>()
+  const [removed, undo] = useState<Mark>()
+  function clear() { window.getSelection()?.removeAllRanges(); pick(undefined) }
+  function locate(m:Anchor) {
+    go({page:m.page, offset:Math.max(0,(m.boxes[0]?.y??0)-.11),focus:m})
+  }
+  function note(m:Mark) {
+    panel('notes')
+    editing(m)
+    clear()
+  }
+  function mark(item:Anchor,question=false):Mark {
+    return {...item, id:crypto.randomUUID(),color:'gold',note:'',question}
+  }
   function move(n:number) { go({page:Math.min(Math.max(1,n),paper.pages)}) }
   function changeZoom(n:number) {
     scale(n)
@@ -122,9 +140,21 @@ function Reader({paper,edit,back}:{paper:Paper;edit:Edit;back:()=>void}) {
         <option value="0">适合宽度</option>
         {[0.75,1,1.25,1.5,1.75,2,2.5,3].map(v=><option key={v} value={v}>{v*100}%</option>)}
       </select>
+      <button aria-pressed={side==='notes'} onClick={()=>panel(side==='notes'?undefined:'notes')}>批注 {paper.marks.length||''}</button>
     </header>
     <div className="er-body">
-      <Pages paper={paper} jump={jump} onPage={turn} zoom={zoom} savePlace={place=>edit({kind:'position',place})}/>
+      <Pages select={(items,x,y)=>pick(items.length ? {items,x,y}:undefined)} edit={note} paper={paper} jump={jump} onPage={turn} zoom={zoom} savePlace={place=>edit({kind:'position',place})}/>
+      {picked && <div className="er-tools" style={{left:'clamp(150px,'+picked.x+'px,100% - 150px)',top:'min('+picked.y+'px, 100% - 57px)'}} onMouseDown={e=>e.preventDefault()}>
+        <button onClick={()=>{for (const m of picked.items) edit({kind:'mark',value:mark(m)}); clear()}}>划线</button>
+        <button onClick={()=>note(mark(picked.items[0]!))}>备注</button>
+        <button onClick={()=>note(mark(picked.items[0]!,true))}>待问</button>
+      </div>}
+      {side==='notes' && <aside className="er-aside">
+        {editor && <MarkEditor key={editor.id} mark={editor} close={()=>editing(undefined)}
+          onSave={value=>{edit({kind:'mark',value}); editing(undefined)}}/>}
+        {removed && <div className="er-row">已取消划线<button onClick={()=>{edit({kind:'mark',value:removed});undo(undefined)}}>撤销</button></div>}
+        <Notes paper={paper} locate={locate} edit={note} remove={m=>{edit({kind:'unmark',id:m.id});undo(m);editing(undefined)}}/>
+      </aside>}
     </div>
   </>
 }

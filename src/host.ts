@@ -14,8 +14,14 @@ const id = z.string().regex(/^[a-f0-9]{64}$/)
 const title = z.string().trim().min(1).max(512)
 const page = z.int().positive()
 const place = z.object({ page, offset: z.number().min(0).max(1), zoom: z.number().min(0).max(4) })
-const paper = z.object({ id, title, author: z.string().max(2048), pages: page, touched: z.int(), place })
+const coord = z.number().min(0).max(1)
+const box = z.object({ x:coord,y:coord,w:coord,h:coord })
+const anchor = z.object({ page,text:z.string().min(1),boxes:z.array(box) })
+const mark = anchor.extend({ id:z.uuid(),color:z.enum(['gold','mint','blue','rose']),note:z.string(),question:z.boolean() })
+const paper = z.object({ id, title, author: z.string().max(2048), pages: page, touched: z.int(), place, marks:z.array(mark).default([]) })
 const patch = z.object({ id, change: z.discriminatedUnion('kind', [
+  z.object({kind:z.literal('mark'),value:mark}),
+  z.object({kind:z.literal('unmark'),id:z.uuid()}),
   z.object({ kind: z.literal('position'), place }),
   z.object({ kind: z.literal('title'), title }),
 ]) })

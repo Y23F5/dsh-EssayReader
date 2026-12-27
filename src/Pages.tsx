@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { TextLayer, type PDFDocumentProxy, type RenderTask } from 'pdfjs-dist'
-import type { Paper, Place } from './document.ts'
+import { Paint, selection } from './Notes.tsx'
+import type { Anchor, Mark, Paper, Place } from './document.ts'
 import { openPDF } from './pdf.ts'
 
 type Size = { width:number; height:number }
@@ -39,8 +40,9 @@ function Sheet({ pdf, page, width, measure }: { pdf:PDFDocumentProxy; page:numbe
   return <><canvas ref={canvas}/><div className="er-text" ref={layer}/>{error && <div role="alert">{error}</div>}</>
 }
 
-export type Jump = { page:number; offset?:number }
-export function Pages({paper, savePlace, jump, onPage, zoom}: {
+export type Jump = { page:number; offset?:number; focus?:Anchor }
+export function Pages({paper, savePlace, jump, onPage, zoom, select, edit}: {
+  select:(a:Anchor[],x:number,y:number)=>void; edit:(m:Mark)=>void
   paper:Paper; savePlace:(place:Place)=>void; jump?:Jump
   onPage:(page:number)=>void; zoom:number
 }) {
@@ -126,13 +128,31 @@ export function Pages({paper, savePlace, jump, onPage, zoom}: {
     clearTimeout(timer.current)
     timer.current = window.setTimeout(() => { timer.current = undefined; save.current(pos.current) },350)
   }
-  return <div className="er-pages" ref={scroll} onScroll={scrolled} tabIndex={0}>
+  return <div className="er-pages" ref={scroll} onScroll={scrolled} tabIndex={0} onPointerDown={()=>select([],0,0)}
+    onPointerUp={e=>{
+      if (e.button !== 0) return
+      const root = e.currentTarget
+      const bounds = root.parentElement!.getBoundingClientRect()
+      const items = selection(root)
+      if (items.length) {
+        select(items,e.clientX-bounds.left,e.clientY-bounds.top)
+        return
+      }
+      const elem = (e.target as HTMLElement).closest<HTMLElement>('.er-page')
+      if (!elem) return
+      const r = elem.getBoundingClientRect(), x=(e.clientX-r.x)/r.width, y=(e.clientY-r.y)/r.height
+      const mark = paper.marks.find(m=>m.page===Number(elem.dataset.page) &&
+        m.boxes.some(b=>x>=b.x && x<=b.x+b.w && y>=b.y && y<=b.y+b.h))
+      if (mark) edit(mark)
+    }}>
     {error ? <div role="alert">{error}</div> : !pdf || !width ? <p>正在打开论文…</p> :
       Array.from({length:pdf.numPages},(_,i) => {
         const page = i+1
         const size = sizes[page] ?? sizes[1]!
         const w = zoom ? size.width * zoom : Math.max(180,Math.min(width - 36,1040))
         return <div key={page} className="er-page" data-page={page} style={{width:w,height:w*size.height/size.width}}>
+          {visible.has(page) && <Paint marks={paper.marks.filter(m=>m.page===page)}
+            focus={jump?.focus?.page===page ? jump.focus : undefined}/>}
           {visible.has(page) && <Sheet pdf={pdf} page={page} width={w}
             measure={s => setSizes(old => old[page] ? old : {...old,[page]:s})}/>}
         </div>
