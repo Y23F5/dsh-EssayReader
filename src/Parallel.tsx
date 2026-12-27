@@ -1,6 +1,6 @@
-import { useLayoutEffect, useEffect, useMemo, useRef, useState } from 'react'
+import { useLayoutEffect, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import type { Context } from '@deepseek-ai/cordis'
-import type {} from '@deepseek-ai/dsh-api-remotes/client'
+import { paperModel } from './dsh/session.ts'
 import type { PDFDocumentProxy } from 'pdfjs-dist'
 import type { Anchor, Change, Paper, Translation, Mark } from './document.ts'
 import { sentences, sourceOf, type Sentence } from './sentences.ts'
@@ -8,7 +8,7 @@ import type { Reading } from './reading.ts'
 import type { Line } from './alignment.ts'
 import { request } from './pdf.ts'
 
-type Model = { provider: string; model: string; label: string }
+type TranslationBatch = { provider: string; model: string; sentences: Line[] }
 type Props = {
   ctx: Context
   paper: Paper
@@ -41,35 +41,33 @@ export function Parallel({
   const [bilingual, toggle] = useState(false)
   const [scope, expand] = useState(false)
   const [issues, flag] = useState(new Set<string>())
-  const [models, catalog] = useState<Model[]>([])
-  const [index, choose] = useState(0)
+  const [choice, choose] = useState('')
+  const store = ctx.modelDirectories.catalogState
+  const catalog = useSyncExternalStore(store.subscribe, store.getSnapshot)
+  const models = useMemo(
+    () =>
+      ctx.modelDirectories
+        .pickerGroups(catalog.value?.groups ?? [])
+        .flatMap((g) =>
+          g.models.map((m) => ({
+            id: JSON.stringify([g.id, m.id]),
+            provider: g.id,
+            model: m.id,
+            label: g.name + ' · ' + m.name,
+          })),
+        ),
+    [ctx, catalog.value],
+  )
+  const selectedModel = models.find((m) => m.id === choice)
+  const model = choice ? selectedModel : catalog.value?.default
   const [status, tell] = useState('')
   const [busy, start] = useState(false)
   const [until, range] = useState(page)
   const [pending, change] = useState<{ key: string; value: string }>()
   const current = useRef<AbortController>(undefined)
   const list = useRef<HTMLDivElement>(null)
-  const model = models[index]
   useEffect(() => {
-    void ctx.remote.models
-      .catalog()
-      .then((r) => {
-        if (!r.ok) throw Error(r.error.message)
-        const items = r.value.groups.flatMap((g) =>
-          g.models.map((m) => ({ provider: g.id, model: m.id, label: g.name + ' · ' + m.name })),
-        )
-        catalog(items)
-        choose(
-          Math.max(
-            0,
-            items.findIndex(
-              (m) => m.model === r.value.default.model && m.provider === r.value.default.provider,
-            ),
-          ),
-        )
-        if (!items.length) tell('请在 DSH 中配置可用模型')
-      })
-      .catch((e) => tell(String(e)))
+    void ctx.modelDirectories.readCatalog()
     return () => current.current?.abort()
   }, [ctx])
   useEffect(() => {
@@ -98,6 +96,9 @@ export function Parallel({
     const attempted = new Set<string>()
     start(true)
     try {
+      const { provider, model: id } = choice
+        ? model
+        : ((await paperModel(ctx, paper.sessions[0], controller.signal)) ?? model)
       for (let n = page; n <= end; n++) {
         controller.signal.throwIfAborted()
         if (n !== page)
@@ -122,19 +123,20 @@ export function Parallel({
           const response = await request('translate', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ ...model, sentences: input }),
+            body: JSON.stringify({ provider, model: id, auxiliary: !choice, sentences: input }),
             signal: controller.signal,
           })
-          const entries: Line[] = await response.json()
+          const batch: TranslationBatch = await response.json()
+          const label =
+            models.find((m) => m.provider === batch.provider && m.model === batch.model)?.label ??
+            batch.provider + ' · ' + batch.model
           controller.signal.throwIfAborted()
-          const result = new Map(entries.map((s) => [s.id, s.text]))
+          const result = new Map(batch.sentences.map((s) => [s.id, s.text]))
           const values: Translation[] = group.flatMap((a) => {
             attempted.add(a.key)
             const text = result.get(a.key)
             if (!text) return []
-            return [
-              { key: a.key, source: sourceOf(a), model: model.label, text, personal: lookup(a)?.personal },
-            ]
+            return [{ key: a.key, source: sourceOf(a), model: label, text, personal: lookup(a)?.personal }]
           })
           if (values.length) await edit({ kind: 'translations', values })
           flag((old) => {
@@ -236,14 +238,15 @@ export function Parallel({
   return (
     <aside className="er-aside er-parallel" aria-label="双语对照">
       <div className="er-row er-translator">
-        <select
-          aria-label="翻译模型"
-          disabled={busy}
-          value={index}
-          onChange={(e) => choose(Number(e.target.value))}
-        >
-          {models.map((m, i) => (
-            <option key={i} value={i}>
+        <select aria-label="翻译模型" disabled={busy} value={choice} onChange={(e) => choose(e.target.value)}>
+          <option value="">跟随 DSH · 论文逐句翻译</option>
+          {choice && !selectedModel && (
+            <option value={choice} disabled>
+              所选模型不可用
+            </option>
+          )}
+          {models.map((m) => (
+            <option key={m.id} value={m.id}>
               {m.label}
             </option>
           ))}
@@ -310,6 +313,13 @@ export function Parallel({
           逐句附原文
         </button>
       </div>
+      {catalog.status === 'error' && (
+        <div className="er-hint">
+          {catalog.error}{' '}
+          <button onClick={() => void ctx.modelDirectories.refreshCatalog()}>重新读取模型</button>
+        </div>
+      )}
+      {catalog.status === 'ready' && !models.length && <div className="er-hint">请在 DSH 中配置可用模型</div>}
       {!!(status || reading.error) && (
         <div className="er-hint" role="status">
           {status || reading.error}

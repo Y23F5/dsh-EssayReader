@@ -28,6 +28,18 @@ export async function createSession(ctx: Context, previous?: SessionId) {
   )
 }
 
+export async function paperModel(ctx: Context, session: string | undefined, signal: AbortSignal) {
+  const id = session as SessionId | undefined
+  if (!id || !ctx.sessions.list.getSnapshot().byId[id]) return
+  return ctx.sessions.using(id, { source, signal }, async (ref) => {
+    await ref.ready
+    const directory = ctx.modelDirectories.directoryFor(id)
+    const state = await directory.load()
+    if (state.pending) throw Error('正在切换模型，请稍后再试。')
+    return state.current
+  })
+}
+
 function queued(session: SessionFace) {
   const inbox = session.projections.faceOf('inbox').getSnapshot() as InboxState | undefined
   return !!(inbox?.['next-turn'].length || inbox?.['next-step'].some((item) => item.source.kind === 'user'))
@@ -53,7 +65,8 @@ export async function send(
     if (models.pending) throw Error('正在切换模型，请稍后再试。')
     if (models.routable === false) throw Error('当前模型不可用，请选择其他模型。')
     signal.throwIfAborted()
-    const first = state.blank && !ctx.sessions.list.getSnapshot().byId[id]?.title ? readQuestion(text) : undefined
+    const first =
+      state.blank && !ctx.sessions.list.getSnapshot().byId[id]?.title ? readQuestion(text) : undefined
     const receipt = session.beginSubmission({
       mode: 'queue',
       text,

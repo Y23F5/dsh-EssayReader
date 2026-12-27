@@ -1,6 +1,6 @@
 {
   "name": "dsh-essay-reader",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "displayName": "论文阅读",
   "description": "在 DeepSeek Harness 中逐句对照论文原文和中文译文，同步高亮、批注和提问",
@@ -66,6 +66,7 @@
     "esbuild": "0.28.2",
     "pdfjs-dist": "5.6.205",
     "@deepseek-ai/dsh-agent": "0.4.0-rc.1",
+    "@deepseek-ai/dsh-auxiliary-model": "0.4.0-rc.1",
     "@deepseek-ai/dsh-llm": "0.4.0-rc.1",
     "@deepseek-ai/dsh-session": "0.4.0-rc.1",
     "@deepseek-ai/dsh-api-remotes": "0.4.0-rc.1",

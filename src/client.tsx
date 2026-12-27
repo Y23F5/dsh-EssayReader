@@ -22,8 +22,6 @@ export const inject = [
   'sessions',
   'uiConversation',
   'modelDirectories',
-  'remote',
-  'remote:models',
   'workspaces',
   'uiSession',
   'uiWorkspace',
