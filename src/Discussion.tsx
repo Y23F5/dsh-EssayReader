@@ -1,5 +1,6 @@
 import type { PDFDocumentProxy } from 'pdfjs-dist'
-import { useState } from 'react'
+import { paragraphs } from './paragraphs.ts'
+import { useState,useRef } from 'react'
 import type { Context } from '@deepseek-ai/cordis'
 import type { Paper, Source, Anchor, Change, Mark } from './document.ts'
 import { ReaderChat } from './dsh/index.tsx'
@@ -53,8 +54,48 @@ async function renderClip(doc:PDFDocumentProxy,source:Anchor) {
   return canvas.toDataURL('image/png')
 }
 
-export function Discussion({doc,ctx,paper,refs,edit,locate,side,panel}: {
-  doc?:PDFDocumentProxy;ctx:Context;paper:Paper;refs:ReturnType<typeof useReferences>
+function CitePages({doc,page,refs}:{doc:PDFDocumentProxy;page:number;refs:ReturnType<typeof useReferences>}) {
+  const [busy,start] = useState(false)
+  const [notice,report] = useState('')
+  const latest = useRef(refs)
+  latest.current=refs
+  const box = useRef<HTMLDetailsElement>(null)
+  async function extract(from:number,to:number) {
+    if(from>to){report('结束页应在起始页之后');return}
+    start(true)
+    report('')
+    try {
+      const anchors:Anchor[]=[]
+      const empty:number[]=[]
+      for(let n=from;n<=to;n++) {
+        if(!box.current) return
+        const text=(await paragraphs(doc,n)).map(a=>a.text).join('\n\n')
+        if(text) anchors.push({page:n,text,boxes:[]})
+        else empty.push(n)
+      }
+      if (!box.current) return
+      if(anchors.length) latest.current.add(anchors)
+      if(empty.length) report('第 '+empty.join('、')+' 页缺少文字，可框选后提问。')
+      else box.current.open=false
+    } catch(e) { report(String(e)) }
+    finally { start(false) }
+  }
+  return <details className="er-cite-pages" ref={box}>
+    <summary>按页引用{refs.items.length>0 && <span>{refs.items.length} 条 · {refs.items.reduce((n,s)=>n+(s.image?0:s.text.length),0).toLocaleString()} 字</span>}</summary>
+    <form key={page} className="er-range" onSubmit={e=>{
+      e.preventDefault()
+      const fields=new FormData(e.currentTarget)
+      if(!busy) void extract(Number(fields.get('from')),Number(fields.get('to')))
+    }}>
+      <input name="from" type="number" aria-label="引用起始页" required min={1} max={doc.numPages} defaultValue={page}/>
+      至 <input name="to" type="number" aria-label="引用结束页" required min={1} max={doc.numPages} defaultValue={page}/> 页
+      <button disabled={busy}>{busy?'提取中…':'添加引文'}</button>
+    </form>
+    {notice && <div className="er-hint" role="status">{notice}</div>}
+  </details>
+}
+export function Discussion({doc,ctx,paper,refs,edit,locate,side,panel,page}: {
+  page:number;doc?:PDFDocumentProxy;ctx:Context;paper:Paper;refs:ReturnType<typeof useReferences>
   edit:(change:Change)=>Promise<void>;locate:(source:Source)=>void
   side?:string;panel:(side:'notes'|'chat')=>void
 }) {
@@ -62,6 +103,7 @@ export function Discussion({doc,ctx,paper,refs,edit,locate,side,panel}: {
   if (!opened && side!=='chat') return null
   if (!opened) ready(true)
   return <aside className="er-aside er-discussion" hidden={side!=='chat'}>
+    {doc && <CitePages doc={doc} page={page} refs={refs}/>}
     {refs.items.length>0 && <div className="er-material">
       {refs.items.some(s=>s.image) && <small>发送时将附上框选区域，请选用支持图片的模型。</small>}
       {refs.items.map(s=><div key={s.id}>

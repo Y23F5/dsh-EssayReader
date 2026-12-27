@@ -186,7 +186,7 @@ function Reader({paper,edit,back,ctx,destination}:{destination?:Destination;ctx:
       </div>}
       {side==='parallel' && doc && <Parallel ctx={ctx} paper={paper} page={page} doc={doc}
         locate={locate} ask={refs.add} edit={edit} selected={segment}/>}
-      <Discussion doc={doc} ctx={ctx} paper={paper} refs={refs} edit={edit} locate={locate}
+      <Discussion page={page} doc={doc} ctx={ctx} paper={paper} refs={refs} edit={edit} locate={locate}
         side={side} panel={panel}/>
       {side==='notes' && <aside className="er-aside">
         {editor && <MarkEditor key={editor.id} mark={editor} close={()=>editing(undefined)}
