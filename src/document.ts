@@ -20,6 +20,7 @@ export type Paper = {
   translations: Translation[]
 }
 export type Change =
+  | {kind:'asked'; items:{id:string;note:string}[]}
   | {kind:'translations'; values:Translation[]}
   | { kind:'thread'; session:string }
   | { kind:'sources'; items:Source[] }
@@ -31,6 +32,10 @@ export type Change =
 
 export function update(paper: Paper, change: Change): Paper {
   switch (change.kind) {
+    case 'asked': {
+      const asked = new Map(change.items.map(m=>[m.id,m.note]))
+      return {...paper, marks:paper.marks.map(m=>m.question && asked.get(m.id)===m.note ? {...m,question:false}:m)}
+    }
     case 'translations': {
       const replacements = new Set(change.values.map(v=>v.key))
       return {...paper,translations:paper.translations.filter(t=>!replacements.has(t.key)).concat(change.values)}

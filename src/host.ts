@@ -25,6 +25,7 @@ const translation = z.object({key:z.string(),original:z.string(),model:z.string(
 const paper = z.object({ id, title, author: z.string().max(2048), pages: page, touched: z.int(), place, marks:z.array(mark).default([]),
   translations:z.array(translation).default([]),sessions:z.array(z.string()).default([]),sources:z.array(source).default([]),pins:z.array(pin).default([]) })
 const patch = z.object({ id, change: z.discriminatedUnion('kind', [
+  z.object({kind:z.literal('asked'),items:z.array(z.object({id:z.uuid(),note:z.string()}))}),
   z.object({kind:z.literal('translations'),values:z.array(translation)}),
   z.object({kind:z.literal('thread'),session:z.string().min(1)}),
   z.object({kind:z.literal('sources'),items:z.array(source)}),

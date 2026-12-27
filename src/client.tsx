@@ -120,7 +120,7 @@ function Reader({paper,edit,back,ctx,destination}:{destination?:Destination;ctx:
   const [title, rename] = useState<string>()
   const [side, panel] = useState<'notes'|'chat'|'parallel'>()
   const [segment, target] = useState<Anchor>()
-  const refs = useReferences(paper,()=>{panel('chat');clear()})
+  const refs = useReferences(paper,()=>{panel('chat');clear()},edit)
   const [editor, editing] = useState<Mark>()
   const [picked, pick] = useState<{items:Anchor[];x:number;y:number}>()
   const [removed, undo] = useState<Mark>()
@@ -192,7 +192,7 @@ function Reader({paper,edit,back,ctx,destination}:{destination?:Destination;ctx:
         {editor && <MarkEditor key={editor.id} mark={editor} close={()=>editing(undefined)}
           onSave={value=>{edit({kind:'mark',value}); editing(undefined)}}/>}
         {removed && <div className="er-row">已取消划线<button onClick={()=>{edit({kind:'mark',value:removed});undo(undefined)}}>撤销</button></div>}
-        <Notes ask={m=>refs.add([m],m.note)} paper={paper} locate={locate} edit={note} remove={m=>{edit({kind:'unmark',id:m.id});undo(m);editing(undefined)}}/>
+        <Notes ask={m=>refs.add([m],m)} paper={paper} locate={locate} edit={note} remove={m=>{edit({kind:'unmark',id:m.id});undo(m);editing(undefined)}}/>
         {paper.pins.map(pin=><article key={pin.id} className="er-mark" data-color="blue">
           <button className="er-locate" onClick={()=>{edit({kind:'thread',session:pin.session});refs.jump({session:pin.session,turn:pin.turn});panel('chat')}}>
             进入第 {pin.turn} 轮问答 ↗

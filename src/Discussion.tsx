@@ -1,14 +1,15 @@
 import type { PDFDocumentProxy } from 'pdfjs-dist'
 import { useState } from 'react'
 import type { Context } from '@deepseek-ai/cordis'
-import type { Paper, Source, Anchor, Change } from './document.ts'
+import type { Paper, Source, Anchor, Change, Mark } from './document.ts'
 import { ReaderChat } from './dsh/index.tsx'
 
-export function useReferences(paper:Paper, show:()=>void) {
+export function useReferences(paper:Paper, show:()=>void, edit:(change:Change)=>Promise<void>) {
   const [items, set] = useState<Source[]>([])
+  const [pending,setPending]=useState(new Map<string,{id:string;note:string;source:string}>())
   const [reveal, jump] = useState<{session:string;turn:number}>()
   const [draft, fill] = useState<{key:string;text:string}>()
-  function add(anchors:Anchor[], question='') {
+  function add(anchors:Anchor[], mark?:Mark) {
     const next = [...items]
     let serial = Math.max(0,...paper.sources.concat(items).map(s=>Number(s.id.slice(1))))
     for (const {page,text,boxes,image} of anchors) {
@@ -16,11 +17,26 @@ export function useReferences(paper:Paper, show:()=>void) {
       if (!next.some(same)) next.push(paper.sources.find(same) ?? {id:'R'+(++serial),page,text,boxes,image})
     }
     set(next)
-    fill({key:crypto.randomUUID(),text:question})
+    if(mark?.question) {
+      const source = next.find(s=>s.page===mark.page && s.text===mark.text && JSON.stringify(s.boxes)===JSON.stringify(mark.boxes))!
+      setPending(old=>new Map(old).set(mark.id,{id:mark.id,note:mark.note,source:source.id}))
+    }
+    fill({key:crypto.randomUUID(),text:mark?.note??''})
     show()
   }
-  return {items,add,draft,reveal,jump,drop:(id:string)=>set(list=>list.filter(s=>s.id!==id)),
-    sent:()=>{set(list=>list.filter(s=>!items.includes(s)));fill(undefined)}}
+  function drop(id:string) {
+    set(list=>list.filter(s=>s.id!==id))
+    setPending(old=>new Map([...old].filter(([,m])=>m.source!==id)))
+  }
+  function sent() {
+    if(pending.size) {
+      void edit({kind:'asked',items:[...pending.values()].map(({id,note})=>({id,note}))})
+      setPending(old=>new Map([...old].filter(([id,m])=>pending.get(id)!==m)))
+    }
+    set(list=>list.filter(s=>!items.includes(s)))
+    fill(undefined)
+  }
+  return {items,add,draft,reveal,jump,drop,sent}
 }
 
 // Resolve crops only for this submission. Stored citations retain PDF coordinates.
