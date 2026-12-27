@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { TextLayer, type PDFDocumentProxy, type RenderTask } from 'pdfjs-dist'
+import { Crop } from './Crop.tsx'
 import { Paint, selection } from './Notes.tsx'
 import type { Anchor, Mark, Paper, Place } from './document.ts'
 import { openPDF } from './pdf.ts'
@@ -46,7 +47,8 @@ function Sheet({ pdf, page, width, measure }: { pdf:PDFDocumentProxy; page:numbe
 }
 
 export type Jump = { page:number; offset?:number; focus?:Anchor }
-export function Pages({paper, savePlace, jump, onPage, zoom, select, edit}: {
+export function Pages({paper, savePlace, jump, onPage, zoom, select, edit, capture, onLoad}: {
+  capture?:(a:Anchor)=>void; onLoad:(pdf:PDFDocumentProxy)=>void
   select:(a:Anchor[],x:number,y:number)=>void; edit:(m:Mark)=>void
   paper:Paper; savePlace:(place:Place)=>void; jump?:Jump
   onPage:(page:number)=>void; zoom:number
@@ -74,6 +76,7 @@ export function Pages({paper, savePlace, jump, onPage, zoom, select, edit}: {
       if (!active) return
       setSizes({1:{width:first.width,height:first.height}})
       load(instance)
+      onLoad(instance)
     }
     start().catch(e => { if (active) report(String(e)) })
     return () => {
@@ -156,6 +159,7 @@ export function Pages({paper, savePlace, jump, onPage, zoom, select, edit}: {
         const size = sizes[page] ?? sizes[1]!
         const w = zoom ? size.width * zoom : Math.max(180,Math.min(width - 36,1040))
         return <div key={page} className="er-page" data-page={page} style={{width:w,height:w*size.height/size.width}}>
+          {visible.has(page) && capture && <Crop page={page} capture={capture}/>}
           {visible.has(page) && <Paint marks={paper.marks.filter(m=>m.page===page)}
             focus={jump?.focus?.page===page ? jump.focus : undefined}/>}
           {visible.has(page) && <Sheet pdf={pdf} page={page} width={w}

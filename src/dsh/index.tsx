@@ -15,7 +15,7 @@ export interface ReaderChatProps {
   sessionIds: string[]
   onSession: (sessionId: string) => void
   references: Reference[]
-  prepare:()=>Promise<void>
+  prepare:()=>Promise<{name:string;url:string}[]>
   onSent: (sessionId: string) => void
   onCite: (refId: string) => void
   onPin: (session: string, turn: number, text: string, refIds: string[]) => void
@@ -98,8 +98,8 @@ export function ReaderChat({ ctx, title, sessionId, sessionIds, onSession, refer
       if (!id) onSession(next)
       controller.signal.throwIfAborted()
       atBottom.current = true
-      await prepare()
-      await send(ctx, next, buildPrompt(question, title, references), controller.signal)
+      const images = await prepare()
+      await send(ctx, next, buildPrompt(question, title, references), controller.signal, images)
       edit(value => value === question ? '' : value)
       onSent(next)
     } catch (e) {

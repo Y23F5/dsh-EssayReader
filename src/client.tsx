@@ -1,3 +1,4 @@
+import type { PDFDocumentProxy } from 'pdfjs-dist'
 import type { Context } from '@deepseek-ai/cordis'
 import type { MainPanelId } from '@deepseek-ai/dsh-client-ui-layout/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
@@ -100,6 +101,8 @@ function Library({initial,remember,ctx}:{ctx:Context;initial:string;remember:(id
 }
 
 function Reader({paper,edit,back,ctx}:{ctx:Context;paper:Paper;edit:Edit;back:()=>void}) {
+  const [doc, load] = useState<PDFDocumentProxy>()
+  const [crop, frame] = useState(false)
   const [page, turn] = useState(paper.place.page)
   const [jump, go] = useState<Jump>()
   const [zoom, scale] = useState(paper.place.zoom)
@@ -144,11 +147,12 @@ function Reader({paper,edit,back,ctx}:{ctx:Context;paper:Paper;edit:Edit;back:()
         <option value="0">适合宽度</option>
         {[0.75,1,1.25,1.5,1.75,2,2.5,3].map(v=><option key={v} value={v}>{v*100}%</option>)}
       </select>
+      <button aria-pressed={crop} disabled={!doc} title="在 PDF 上拖动，框选公式、插图或扫描内容" onClick={()=>{clear();frame(!crop)}}>{crop?'取消框选':'框选'}</button>
       <button aria-pressed={side==='notes'} onClick={()=>panel(side==='notes'?undefined:'notes')}>批注 {paper.marks.length+paper.pins.length||''}</button>
       <button aria-pressed={side==='chat'} onClick={()=>panel(side==='chat'?undefined:'chat')}>问 AI</button>
     </header>
     <div className="er-body">
-      <Pages select={(items,x,y)=>pick(items.length ? {items,x,y}:undefined)} edit={note} paper={paper} jump={jump} onPage={turn} zoom={zoom} savePlace={place=>edit({kind:'position',place})}/>
+      <Pages onLoad={load} capture={crop?a=>{frame(false);refs.add([a])}:undefined} select={(items,x,y)=>pick(items.length ? {items,x,y}:undefined)} edit={note} paper={paper} jump={jump} onPage={turn} zoom={zoom} savePlace={place=>edit({kind:'position',place})}/>
       {picked && <div className="er-tools" style={{left:'clamp(150px,'+picked.x+'px,100% - 150px)',top:'min('+picked.y+'px, 100% - 57px)'}} onMouseDown={e=>e.preventDefault()}>
         <button onClick={()=>refs.add(picked.items)}>提问</button>
         <button onClick={()=>refs.add(picked.items,'翻译引文，保留数学符号和专业术语。')}>翻译</button>
@@ -156,7 +160,7 @@ function Reader({paper,edit,back,ctx}:{ctx:Context;paper:Paper;edit:Edit;back:()
         <button onClick={()=>note(mark(picked.items[0]!))}>备注</button>
         <button onClick={()=>note(mark(picked.items[0]!,true))}>待问</button>
       </div>}
-      <Discussion ctx={ctx} paper={paper} refs={refs} edit={edit} locate={locate}
+      <Discussion doc={doc} ctx={ctx} paper={paper} refs={refs} edit={edit} locate={locate}
         side={side} panel={panel}/>
       {side==='notes' && <aside className="er-aside">
         {editor && <MarkEditor key={editor.id} mark={editor} close={()=>editing(undefined)}

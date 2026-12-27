@@ -29,7 +29,8 @@ function queued(session: SessionFace) {
 
 // Each RPC owns its own reference. Switching documents releases the display
 // immediately without orphaning a submission that has already started.
-export async function send(ctx: Context, id: SessionId, text: string, signal: AbortSignal) {
+export async function send(ctx: Context, id: SessionId, text: string, signal: AbortSignal,
+  images: {name:string;url:string}[]) {
   await ctx.sessions.using(id, { source, signal }, async ref => {
     const { session } = await ref.ready
     const state = session.getSnapshot()
@@ -41,9 +42,11 @@ export async function send(ctx: Context, id: SessionId, text: string, signal: Ab
     if (models.pending) throw Error('正在切换模型，请稍后再试。')
     if (models.routable === false) throw Error('当前模型不可用，请选择其他模型。')
     signal.throwIfAborted()
-    const receipt = session.beginSubmission({ mode: 'queue', text, attachments: [] })
+    const receipt = session.beginSubmission({ mode: 'queue', text, attachments: images.map(({name,url})=>({type:'image',value:{name,previewUrl:url}})) })
     try {
-      const result = await session.prompt([{ type: 'text', text }], 'queue', signal, receipt.requestId)
+      const result = await session.prompt([{ type: 'text', text }, ...images.map(({name,url})=>({
+        type:'image' as const,name,data:url.slice(url.indexOf(',')+1),mediaType:'image/png' as const,
+      }))], 'queue', signal, receipt.requestId)
       if (!result.ok) throw Error(result.error.message)
     } catch (e) {
       receipt.abandon()
