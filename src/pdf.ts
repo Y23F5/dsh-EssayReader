@@ -9,6 +9,7 @@ export async function request(path: string, init: RequestInit = {}) {
     ? transport.fetch(url, init)
     : fetch(url, { cache: 'no-store', ...init }))
   if (!res.ok && path === 'translate') {
+    if (res.status === 413) throw Error('译文被截断，请在 DSH 和推理服务核对上下文与输出上限，或选少量句子重译')
     if (res.status === 422) throw Error('译文格式有误，已保留完成的句子，可继续翻译缺失部分')
     if (res.status === 408) throw Error('翻译超时，请选择较小的范围后继续')
     if (res.status === 409) throw Error('所选模型或推理等级已变更，请重新选择')

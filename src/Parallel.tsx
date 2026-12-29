@@ -76,6 +76,7 @@ export function Parallel({
 
   useEffect(() => {
     if (!focus) list.current?.scrollTo(0, 0)
+    if (!current.current) tell((s) => (s?.error || s?.remaining?.length ? s : undefined))
   }, [doc, page, selected])
   useLayoutEffect(() => {
     if (!focus || (focus.from === 'translation' && !lock)) return
@@ -135,6 +136,10 @@ export function Parallel({
     const { signal } = controller
     current.current = controller
     const saved = new Set<string>()
+    const pages = [...items.map((row) => row.page), ...reuse.map((t) => t.source.page)]
+    const firstPage = Math.min(...pages)
+    const lastPage = Math.max(...pages)
+    const scope = '第 ' + (firstPage === lastPage ? firstPage : firstPage + '–' + lastPage) + ' 页 · '
     configure(undefined)
     start(true)
     tell({ text: '正在准备翻译…' })
@@ -142,7 +147,7 @@ export function Parallel({
       if (reuse.length) {
         await edit({ kind: 'translations', values: reuse })
         if (!items.length) {
-          tell({ text: '已复用 ' + reuse.length + ' 句译文' })
+          tell({ text: scope + '已复用 ' + reuse.length + ' 句译文' })
           return
         }
       }
@@ -206,11 +211,11 @@ export function Parallel({
         saved.size +
         ' 句' +
         (remaining.length ? ' · ' + remaining.length + ' 句待核对或未译' : '')
-      tell({ text, remaining })
+      tell({ text: scope + text, remaining })
     } catch (e) {
       const reason = signal.aborted ? '已停止' : e instanceof Error ? e.message : String(e)
       tell({
-        text: reason + ' · 已保存 ' + saved.size + ' / ' + items.length + ' 句',
+        text: scope + reason + ' · 已保存 ' + saved.size + ' / ' + items.length + ' 句',
         remaining: items.filter((row) => !saved.has(row.key)),
         error: !signal.aborted,
       })
@@ -397,7 +402,7 @@ export function Parallel({
       )}
       {!!failed.length && (
         <div className="er-review">
-          {failed.length} 句的编号或数字需要核对{' '}
+          {failed.length} 句的编号、数字或公式需要核对{' '}
           <button
             disabled={busy || editing || saving}
             onClick={() => configure({ selection: failed, retry: true })}

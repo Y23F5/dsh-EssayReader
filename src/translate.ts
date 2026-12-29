@@ -63,8 +63,12 @@ export function translate(ctx: Context) {
               if (e.type === 'block-end' && e.block.type === 'text') parts.set(e.index, e.block.text)
               if (e.type === 'finish' && (e.reason.kind === 'error' || e.reason.kind === 'aborted'))
                 return new Response(null, { status: signal.aborted ? 408 : 502 })
+              if (e.type === 'finish' && e.reason.kind === 'max-tokens')
+                return new Response(null, { status: 413 })
               if (e.type === 'finish' && e.reason.kind === 'stop') {
-                const translated = parseTranslations(sentences, Array.from(parts.values()).join(''))
+                const raw = Array.from(parts.values()).join('').trim()
+                if (raw === '{' || raw === '{"') return new Response(null, { status: 413 })
+                const translated = parseTranslations(sentences, raw)
                 return Response.json({
                   provider: call.config.provider,
                   model: call.config.model,
