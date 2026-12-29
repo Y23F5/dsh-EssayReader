@@ -1,3 +1,4 @@
+import { isTable } from './layout.ts'
 import type { Paper } from './document.ts'
 import type { Sentence } from './sentences.ts'
 
@@ -104,19 +105,28 @@ export function markdown(paper: Paper, pages: ExportPage[], options: Options, pd
       lines.push('![' + label + ' · 第 ' + number + ' 页](' + assets + '/' + imageName(number, i) + ')')
       return true
     }
-    let visualShown = false
-    function visual() {
-      if (visualShown || !options.visuals) return
-      visualShown = true
-      for (const img of images) if (img.kind === 'visual') embed('visual', img.key, '原图表或原页')
+    const placed = new Set<string>()
+    let tableKey = ''
+    function tableEnd() {
+      if (tableKey) embed('visual', tableKey, '原表')
+      tableKey = ''
     }
     for (let i = 0; i < rows.length; ) {
       const first = rows[i++]!
+      if (i > 1 && first.group !== rows[i - 2]!.group) tableEnd()
       if (first.formula) {
         if (isMath(first.text) || !embed('formula', first.key, '公式')) lines.push(prose(first.text))
         continue
       }
-      if (first.figure) visual()
+      if (
+        first.figure &&
+        options.visuals &&
+        images.some((img) => img.kind === 'visual' && img.key === first.key)
+      ) {
+        placed.add(first.key)
+        if (isTable(first.text)) tableKey = first.key
+        else embed('visual', first.key, '原图')
+      }
       const group = [first]
       if (options.format !== 'sentence' || first.reference) {
         while (
@@ -143,7 +153,10 @@ export function markdown(paper: Paper, pages: ExportPage[], options: Options, pd
       else if (options.format === 'chinese') lines.push(translated)
       else lines.push(source, '> ' + translated)
     }
-    visual()
+    tableEnd()
+    for (const img of images)
+      if (img.kind === 'visual' && options.visuals && !placed.has(img.key))
+        embed('visual', img.key, '原图表或原页')
     if (marks.length) lines.push('### 批注')
     for (const mark of marks) {
       if (!mark.image || !embed('mark', mark.id, '批注选区')) lines.push('> ' + prose(mark.text))

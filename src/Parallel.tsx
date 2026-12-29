@@ -1,3 +1,6 @@
+import { Fragment } from 'react'
+import { useIllustrations, ImageView, Illustration } from './Illustrations.tsx'
+import type { Visual } from './exportImages.ts'
 import { useLayoutEffect, useEffect, useMemo, useRef, useState } from 'react'
 import type { Context } from '@deepseek-ai/cordis'
 import { paperModel } from './dsh/session.ts'
@@ -42,6 +45,22 @@ export function Parallel({
   openMark,
 }: Props) {
   const { rows, focus, lock } = reading
+  const sheet = useIllustrations(doc, page, paper.clips, !selected)
+  const [viewer, view] = useState<{ page: number; item?: Visual }>()
+  const visuals = sheet?.visuals ?? []
+  function picture(item: Visual) {
+    return (
+      <Illustration
+        key={item.key}
+        image={item}
+        active={item.kind === 'formula' && focus?.row.key === item.key}
+        open={() => {
+          locate({ page: item.page, boxes: [item.box], text: item.label, image: true })
+          view({ page: item.page, item })
+        }}
+      />
+    )
+  }
   const [bilingual, toggle] = useState(false)
   const [dialog, configure] = useState<Dialog>()
   const [range, rememberRange] = useState<[number, number]>()
@@ -68,7 +87,7 @@ export function Parallel({
       frame = root.getBoundingClientRect()
     if (box.top < frame.top + 12 || box.bottom > frame.bottom - 12)
       root.scrollTop += box.top - frame.top - frame.height * 0.3
-  }, [focus, rows, bilingual, pending?.key, paper.translations])
+  }, [focus, rows, bilingual, pending?.key, paper.translations, sheet])
   const records = useMemo(() => new Map(paper.translations.map((t) => [t.key, t])), [paper.translations])
   const lookup = (s: Sentence) =>
     records.get(s.key)?.source.text === s.text ? records.get(s.key) : undefined
@@ -195,6 +214,8 @@ export function Parallel({
     }
   }
   function draw(row: Sentence) {
+    const formula = visuals.find((v) => v.kind === 'formula' && v.key === row.key)
+    if (formula) return picture(formula)
     const translation = lookup(row)
     const here = focus?.row.key === row.key
     const label =
@@ -250,6 +271,17 @@ export function Parallel({
   }
   return (
     <aside className="er-aside er-parallel" aria-label="双语对照">
+      {viewer && (
+        <ImageView
+          doc={doc}
+          page={viewer.page}
+          item={viewer.item}
+          changed={!!paper.clips?.some((c) => c.page === viewer.page && c.key === viewer.item?.key)}
+          close={() => view(undefined)}
+          edit={edit}
+          locate={locate}
+        />
+      )}
       {dialog && (
         <TranslateDialog
           version={paper.id}
@@ -319,16 +351,28 @@ export function Parallel({
         </div>
       )}
       <div className="er-pairs" ref={list} data-bilingual={bilingual}>
-        {!rows.length && (
+        {sheet?.error && <div role="alert">{sheet.error}</div>}
+        {!rows.length && !visuals.length && (
           <div className="er-hint">
             {reading.loading ? '正在定位原句…' : '此处未提取到文字，可用框选提问。'}
           </div>
         )}
-        {groups.map((group) => (
-          <p className={'er-paragraph er-block-' + group[0]!.kind} key={group[0]!.group}>
-            {group.map(draw)}
-          </p>
-        ))}
+        {groups.map((group) => {
+          const first = group[0]!
+          const illustration = visuals.find((v) => v.kind === 'visual' && v.key === first.key)
+          return (
+            <Fragment key={first.group}>
+              {illustration && !illustration.after && picture(illustration)}
+              {first.kind === 'formula' ? (
+                <div className="er-block-formula">{group.map(draw)}</div>
+              ) : (
+                <p className={'er-paragraph er-block-' + first.kind}>{group.map(draw)}</p>
+              )}
+              {illustration?.after && picture(illustration)}
+            </Fragment>
+          )
+        })}
+        {visuals.filter((v) => v.key === 'visual' || v.key.startsWith('manual-')).map(picture)}
       </div>
       <footer className="er-reading-foot">
         {active ? (
@@ -425,7 +469,10 @@ export function Parallel({
             )}
           </>
         ) : (
-          <span>悬停对照原句，点击固定</span>
+          <div className="er-figure-hint">
+            <span>悬停对照原句，点击固定</span>
+            {!selected && <button onClick={() => view({ page })}>手动裁图</button>}
+          </div>
         )}
       </footer>
     </aside>

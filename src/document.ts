@@ -11,7 +11,9 @@ export type Mark = Anchor & {
 export type Source = Anchor & { id: string }
 export type Pin = { id: string; session: string; turn: number; text: string; refs: string[] }
 export type Translation = { key: string; source: Anchor; model: string; text: string; personal?: string }
+export type Clip = { page: number; key: string; box: Box }
 export type Paper = {
+  clips?: Clip[]
   id: string
   title: string
   author: string
@@ -25,6 +27,7 @@ export type Paper = {
   translations: Translation[]
 }
 export type Change =
+  | { kind: 'clip'; page: number; key: string; box?: Box }
   | { kind: 'asked'; items: { id: string; note: string }[] }
   | { kind: 'translations'; values: Translation[] }
   | { kind: 'thread'; session: string }
@@ -38,6 +41,12 @@ export type Change =
 
 export function update(paper: Paper, change: Change): Paper {
   switch (change.kind) {
+    case 'clip': {
+      const { page, key, box } = change
+      const clips = (paper.clips ?? []).filter((c) => c.page !== page || c.key !== key)
+      if (box) clips.push({ page, key, box })
+      return { ...paper, clips }
+    }
     case 'asked': {
       const asked = new Map(change.items.map((m) => [m.id, m.note]))
       return {

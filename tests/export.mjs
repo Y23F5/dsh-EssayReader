@@ -244,6 +244,22 @@ test('real PDF.js image, equation and image annotation become PNGs with resolvab
   )
   const original = Buffer.from(tables[0].images[0].data, 'base64')
   assert.deepEqual([original.readUInt32BE(16), original.readUInt32BE(20)], [900, 1260])
+  const manual = {
+    ...paper,
+    clips: [{ page: 1, key: pages[0].images[0].key, box: { x: 0.1, y: 0.2, w: 0.4, h: 0.3 } }],
+  }
+  const adjusted = await exportPages(
+    doc,
+    manual,
+    source,
+    options,
+    OPS,
+    signal,
+    () => {},
+    () => doc.canvasFactory.create(1, 1).canvas,
+  )
+  const adjustedPng = Buffer.from(adjusted[0].images[0].data, 'base64')
+  assert.equal(adjustedPng.readUInt32BE(16), 360)
   const res = await send({ pages, options, done: 0 })
   const saved = await res.json()
   assert.equal(res.status, 200, JSON.stringify(saved))

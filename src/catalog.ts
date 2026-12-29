@@ -253,6 +253,7 @@ export class LibraryStore {
     const saved = this.transaction(() => {
       const p = this.paper(id)
       const work = this.version(id).work
+      if (change.kind === 'clip' && change.page > p.pages) throw Error('裁剪页码超出范围')
       if (change.kind === 'position' && change.place.page > p.pages) throw Error('阅读页码超出范围')
       if (
         change.kind === 'sources' &&

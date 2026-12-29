@@ -41,7 +41,13 @@ const translation = z.object({
   text: z.string(),
   personal: z.string().optional(),
 })
+const clip = z.object({
+  page,
+  key: z.string().min(1).max(128),
+  box: box.refine((b) => b.w > 0 && b.h > 0 && b.x + b.w <= 1.00001 && b.y + b.h <= 1.00001),
+})
 const paper = z.object({
+  clips: z.array(clip).optional(),
   id,
   title,
   author: z.string().max(2048),
@@ -57,6 +63,7 @@ const paper = z.object({
 const patch = z.object({
   id,
   change: z.discriminatedUnion('kind', [
+    clip.partial({ box: true }).extend({ kind: z.literal('clip') }),
     z.object({ kind: z.literal('asked'), items: z.array(z.object({ id: z.uuid(), note: z.string() })) }),
     z.object({ kind: z.literal('translations'), values: z.array(translation) }),
     z.object({ kind: z.literal('thread'), session: z.string().min(1) }),

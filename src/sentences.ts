@@ -1,9 +1,11 @@
 import type { PDFDocumentProxy } from 'pdfjs-dist'
+import { arrange, isCaption } from './layout.ts'
 import type { Anchor, Box } from './document.ts'
 
 // Offsets use the same UTF-16 indices as the PDF.js text layer and DOM Range.
 export type Run = { item: number; start: number; end: number }
 export type Sentence = Anchor & {
+  illustration?: Box
   key: string
   group: string
   runs: Run[]
@@ -79,11 +81,12 @@ function blocksOf(lines: Line[]) {
     const previous = blocks.at(-1)
     const prev = previous?.lines.at(-1)
     const formula =
+      /^(?:\$\$[^$]+\$\$|\\\[.+\\\])$/.test(raw) ||
       (line.parts.length > 3 && raw.includes('=') && !/[A-Za-z]{6}/.test(raw)) ||
       (!/[A-Za-z]{4,}|[\p{Script=Han}]{2}/u.test(raw) &&
         (/[=∫∑∏⊙∇≤≥]/.test(raw) || line.parts.length > 3 || /^(?:\(\d+\)|[A-Za-z])$/.test(raw)))
     const heading = /^\d+(?:\.\d+)*\.?\s+[A-Z][^.!?]{1,85}$/.test(raw)
-    const caption = /^(?:Fig(?:ure)?\.?|Table)\s+\d+[.:]/i.test(raw)
+    const caption = isCaption(raw)
     if (
       formula &&
       previous?.kind === 'formula' &&
@@ -221,7 +224,7 @@ async function extract(doc: PDFDocumentProxy, page: number) {
       w = Math.min(1 - x, t.width / view.width)
     if (x < 1 && y < 1 && w > 0 && h > 0 && h <= 1) parts.push({ text: t.str, item, x, y, w, h })
   }
-  return blocksOf(makeLines(parts)).flatMap((block) => split(block, page))
+  return arrange(blocksOf(makeLines(parts)).flatMap((block) => split(block, page)))
 }
 
 // Both pages of a continued sentence resolve to the same translation key.
