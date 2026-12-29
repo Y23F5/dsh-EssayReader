@@ -250,7 +250,7 @@ export class LibraryStore {
     return { root: this.root, libraries, works: [...works.values()], message }
   }
   save(id: string, change: Change) {
-    this.transaction(() => {
+    const saved = this.transaction(() => {
       const p = this.paper(id)
       const work = this.version(id).work
       if (change.kind === 'position' && change.place.page > p.pages) throw Error('阅读页码超出范围')
@@ -269,8 +269,15 @@ export class LibraryStore {
         for (const v of this.all('SELECT id FROM versions WHERE work=?', work)) this.dirty(v.id, 'all')
       } else if (change.kind === 'translations') this.dirty(id, 'translation')
       else if (['mark', 'unmark', 'pin', 'unpin', 'asked'].includes(change.kind)) this.dirty(id, 'note')
+      return {
+        page: next.place.page,
+        marks: next.marks.length,
+        translated: next.translations.length,
+        sessions: next.sessions.length,
+      }
     })
     this.flush()
+    return saved
   }
   private bind(id: string, file: SourceFile) {
     this.run('INSERT OR REPLACE INTO paths VALUES(?,?,?)', file.path, id, file.stamp)

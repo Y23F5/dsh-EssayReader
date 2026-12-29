@@ -182,11 +182,10 @@ function Library({
     const { id } = paper
     const result = queue.current.then(async () => {
       if (!records.current.has(id)) return
-      await save(id, change)
+      const saved = await save(id, change)
       if (change.kind === 'thread') connect(change.session, paper)
       if (change.kind === 'title')
         paper.sessions.forEach((session) => connect(session, { ...paper, title: change.title }))
-      const next = update(paper, change)
       setPaper((old) => (old?.id === id ? { ...update(old, change), touched: Date.now() } : old))
       setCatalog(
         (index) =>
@@ -197,22 +196,7 @@ function Library({
               return {
                 ...w,
                 title: change.kind === 'title' ? change.title : w.title,
-                versions: w.versions.map((v) => {
-                  if (v.id !== id) return v
-                  switch (change.kind) {
-                    case 'position':
-                      return { ...v, page: change.place.page }
-                    case 'thread':
-                      return { ...v, sessions: next.sessions.length }
-                    case 'mark':
-                    case 'unmark':
-                      return { ...v, marks: next.marks.length }
-                    case 'translations':
-                      return { ...v, translated: next.translations.length }
-                    default:
-                      return v
-                  }
-                }),
+                versions: w.versions.map((v) => (v.id === id ? { ...v, ...saved } : v)),
               }
             }),
           },

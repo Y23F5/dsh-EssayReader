@@ -25,12 +25,16 @@ export const getPaper = async (id: string): Promise<Paper> =>
   (await request('papers?id=' + encodeURIComponent(id))).json()
 export const links = async (): Promise<Pick<Paper, 'id' | 'title' | 'sessions'>[]> =>
   (await request('links')).json()
-export async function save(id: string, change: Change) {
-  await request('papers', {
+export async function save(
+  id: string,
+  change: Change,
+): Promise<Pick<import('./libraryTypes.ts').Version, 'page' | 'marks' | 'translated' | 'sessions'>> {
+  const response = await request('papers', {
     method: 'POST',
     body: JSON.stringify({ id, change }),
     headers: { 'Content-Type': 'application/json' },
   })
+  return response.json()
 }
 
 class Resources {

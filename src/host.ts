@@ -159,8 +159,7 @@ export function apply(ctx: Context) {
   serve('papers', ['GET', 'POST'], async (req) => {
     if (req.method === 'GET') return Response.json(paper.parse(storage.active.paper(version(req))))
     const { id, change } = patch.parse(await req.json())
-    storage.active.save(id, change)
-    return new Response(null, { status: 204 })
+    return Response.json(storage.active.save(id, change))
   })
   serve('pdf', ['GET'], async (req) => pdf((await storage.active.file(version(req))).bytes))
   serve('location', ['POST'], async (req) => {
