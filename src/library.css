@@ -710,3 +710,15 @@
   background: var(--er-hover);
   outline: none;
 }
+
+.erl-tree [data-over='true'] > .erl-group {
+  outline: 1px solid var(--erl-accent);
+  color: var(--erl-accent);
+  background: var(--erl-wash);
+}
+.erl-paper-line[draggable='true'] {
+  user-select: none;
+}
+.erl-paper-line[draggable='true'] button:active {
+  cursor: grabbing;
+}

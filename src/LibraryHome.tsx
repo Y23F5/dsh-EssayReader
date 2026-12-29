@@ -2,7 +2,7 @@ import { PaperMenu, anchorMenu, type MenuTarget, type PaperAction } from './Pape
 import { save } from './pdf.ts'
 import { useLibraryRail } from './useLibraryRail.ts'
 import { useState, useMemo, useRef, useEffect } from 'react'
-import type { ReactNode } from 'react'
+import type { DragEvent, ReactNode } from 'react'
 import { act, locateFile, confirmDelete, permanentDelete, pathFor, pickDirectory } from './libraryApi.ts'
 import type { Action, Catalog, Work, Version, Receipt } from './libraryApi.ts'
 
@@ -596,11 +596,55 @@ export function LibraryHome({ catalog, setCatalog, openPaper, reader, current, b
   const [progress, progressText] = useState('')
   const [notice, notify] = useState(catalog.root ? (catalog.message ?? '') : '')
   const [dragging, drag] = useState(false)
+  const [dragId, setDragId] = useState('')
+  const [dropId, setDropId] = useState('')
+  const draggingWork = catalog.works.find((w) => w.id === dragId)
+  function endDrag() {
+    setDropId('')
+    setDragId('')
+  }
+  function draggable(w: Work) {
+    return {
+      draggable: true,
+      onDragStart(e: DragEvent) {
+        e.dataTransfer.effectAllowed = 'copy'
+        e.dataTransfer.setData('application/x-essay-work', w.id)
+        setDragId(w.id)
+      },
+      onDragEnd: endDrag,
+    }
+  }
+  function dropTarget(library: Shelf) {
+    const allowed = !!library.id && draggingWork && !draggingWork.libraries.includes(library.id)
+    return {
+      'data-over': !!dropId && dropId === library.id,
+      onDragOver(e: DragEvent) {
+        if (!draggingWork) return
+        e.preventDefault()
+        e.stopPropagation()
+        e.dataTransfer.dropEffect = allowed ? 'copy' : 'none'
+        setDropId(allowed ? library.id : '')
+      },
+      onDragLeave(e: DragEvent) {
+        if (!(e.relatedTarget instanceof Node) || !e.currentTarget.contains(e.relatedTarget)) setDropId('')
+      },
+      onDrop(e: DragEvent) {
+        if (!draggingWork) return
+        e.preventDefault()
+        e.stopPropagation()
+        endDrag()
+        if (allowed && e.dataTransfer.getData('application/x-essay-work') === draggingWork.id) {
+          expand((prev) => new Set(prev).add(library.id))
+          actOn({ kind: 'membership', library: library.id, work: draggingWork.id, include: true })
+        }
+      },
+    }
+  }
   const lock = useRef(false)
   useEffect(() => {
     if (!catalog.root && catalog.message) fail(catalog.message)
   }, [catalog.root, catalog.message])
-  const rail = useLibraryRail(catalog, !!reader, !!dialog || !!menu)
+  const rail = useLibraryRail(catalog, !!reader, !!dialog || !!menu || !!dragId)
   const { lib, setLib, expanded, expand } = rail
   const shelf = catalog.libraries.find((l) => l.id === lib) ?? unfiled
   const work = catalog.works.find((w) => w.id === selected)
@@ -717,7 +761,8 @@ export function LibraryHome({ catalog, setCatalog, openPaper, reader, current, b
         return
       } else if (a.kind === 'membership') {
         if (dialog?.kind === 'info' || dialog?.kind === 'membership') return
-        if (!a.include) notify('已从「' + catalog.libraries.find((l) => l.id === a.library)?.name + '」移出')
+        if (a.include) notify('已添加到「' + catalog.libraries.find((l) => l.id === a.library)?.name + '」')
+        else notify('已从「' + catalog.libraries.find((l) => l.id === a.library)?.name + '」移出')
       } else if (a.kind === 'folder' || a.kind === 'scan') {
         search('')
         select('')
@@ -899,7 +944,7 @@ export function LibraryHome({ catalog, setCatalog, openPaper, reader, current, b
                 const active = shelf.id === l.id
                 const open = term ? !!papers.length : expanded.has(l.id)
                 return (
-                  <div key={l.id}>
+                  <div key={l.id} {...dropTarget(l)}>
                     <div className="erl-line erl-group" data-selected={active && !reader}>
                       <button
                         className="erl-icon"
@@ -939,6 +984,7 @@ export function LibraryHome({ catalog, setCatalog, openPaper, reader, current, b
                           <div
                             key={w.id}
                             className="erl-paper-line"
+                            {...draggable(w)}
                             onContextMenu={(e) => setMenu(anchorMenu(e, l.id, w))}
                           >
                             <button
@@ -1062,6 +1108,7 @@ export function LibraryHome({ catalog, setCatalog, openPaper, reader, current, b
                 return (
                   <div
                     className="erl-paper-line"
+                    {...draggable(w)}
                     key={w.id}
                     onContextMenu={(e) => setMenu(anchorMenu(e, shelf.id, w))}
                   >
