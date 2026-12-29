@@ -663,3 +663,50 @@
     transition: none;
   }
 }
+
+.erl-context {
+  margin: 0;
+  position: fixed;
+  inset: auto;
+  padding: 5px;
+  width: min(238px, calc(100vw - 16px));
+  max-height: calc(100dvh - 16px);
+  overflow: auto;
+  border: 1px solid var(--er-border);
+  border-radius: 12px;
+  background: var(--er-bg);
+  color: var(--er-fg);
+  box-shadow:
+    0 2px 6px #0001,
+    0 12px 34px #0002;
+  -webkit-app-region: no-drag;
+}
+.erl-context > div {
+  font-size: 12px;
+  color: var(--er-muted);
+  padding: 6px 10px;
+  max-width: 100%;
+}
+.erl-context hr {
+  margin: 4px;
+  border: none;
+  border-top: 1px solid var(--er-border);
+}
+.erl-home .erl-context button {
+  padding: 5px 10px;
+  width: 100%;
+  gap: 10px;
+  justify-content: flex-start;
+}
+.erl-context button svg,
+.erl-context button span[aria-hidden] {
+  color: var(--er-muted);
+}
+.erl-context button span[aria-hidden] {
+  font-size: 17px;
+  line-height: 1;
+}
+.erl-context button:focus-visible {
+  background: var(--er-hover);
+  outline: none;
+}

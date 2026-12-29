@@ -1,7 +1,10 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-client-connection'
 import { dshPath } from '@deepseek-ai/dsh-home-paths'
+import { spawn } from 'node:child_process'
+import { once } from 'node:events'
 import { readFile } from 'node:fs/promises'
+import { join } from 'node:path'
 import { z } from 'zod'
 import { translate } from './translate.ts'
 import { route } from './document.ts'
@@ -99,6 +102,7 @@ const registration = z.object({
   }),
 })
 const deletion = z.object({ work, token: z.uuid().optional(), commit: z.boolean().optional() })
+const location = z.strictObject({ id, reveal: z.boolean() })
 const pdf = (bytes: Uint8Array) =>
   new Response(new Uint8Array(bytes), {
     headers: { 'Content-Type': 'application/pdf', 'Cache-Control': 'no-store' },
@@ -159,6 +163,20 @@ export function apply(ctx: Context) {
     return new Response(null, { status: 204 })
   })
   serve('pdf', ['GET'], async (req) => pdf((await storage.active.file(version(req))).bytes))
+  serve('location', ['POST'], async (req) => {
+    const { id, reveal } = location.parse(await req.json())
+    const { path } = await storage.active.file(id)
+    if (reveal) {
+      if (process.platform !== 'win32') throw Error('请在 Windows 上使用资源管理器定位文件')
+      const explorer = join(process.env.SystemRoot || 'C:\\Windows', 'explorer.exe')
+      const child = spawn(explorer, ['/select,', path], { stdio: 'ignore' })
+      await once(child, 'spawn').catch(() => {
+        throw Error('无法启动资源管理器，请复制文件路径后手动打开')
+      })
+      child.unref()
+    }
+    return Response.json({ path })
+  })
   serve('export', ['POST'], async (req) => {
     const store = storage.active
     return saveExport(req, store.root, async (id) => ({

@@ -91,3 +91,5 @@ export async function act(action: Action, onProgress?: (label: string) => void):
 export const confirmDelete = (work: string, token?: string) => post<Receipt>('delete', { work, token })
 export const permanentDelete = (work: string, token: string) =>
   post<Catalog>('delete', { work, token, commit: true })
+
+export const locateFile = (id: string, reveal: boolean) => post<{ path: string }>('location', { id, reveal })
