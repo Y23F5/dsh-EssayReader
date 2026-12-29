@@ -23,7 +23,10 @@ async function setup(t) {
   const file = join(folder, 'paper.pdf')
   writeFileSync(file, '%PDF-1.7 first')
   const service = new Libraries(location)
-  t.after(() => { service.close(); tmp.remove() })
+  t.after(() => {
+    service.close()
+    tmp.remove()
+  })
   const { catalog } = await service.run({ kind: 'create', root, name: 'A' })
   const library = catalog.libraries[0].id,
     store = service.active
@@ -90,7 +93,14 @@ test('移动后重新关联，arXiv 版本分开保存，原路径被替换时�
   assert.equal(store.catalog().works.length, 1)
   assert.equal(w.versions.length, 2)
   assert.equal((await store.file(id)).path, moved)
-  assert.equal(store.paper(w.versions[1].id).marks.length, 0)
+  const second = w.versions[1].id
+  assert.equal(store.paper(second).marks.length, 0)
+  store.save(id, { kind: 'translations', values: [value] })
+  assert.deepEqual(store.previousTranslations(second), [])
+  store.save(id, { kind: 'translations', values: [{ ...value, personal: undefined }] })
+  assert.deepEqual(store.previousTranslations(second), [
+    { source: source.text, model: value.model, text: value.text },
+  ])
   assert.equal(store.paper(id).marks.length, 1)
 })
 test('永久删除要求两次确认，变更使确认失效，保留 PDF 与手动导出', async (t) => {

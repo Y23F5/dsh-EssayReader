@@ -149,6 +149,7 @@ export function apply(ctx: Context) {
     const { work, token, commit } = deletion.parse(await req.json())
     return Response.json(storage.active.remove(work, token, commit))
   })
+  serve('previous', ['GET'], async (req) => Response.json(storage.active.previousTranslations(version(req))))
   serve('links', ['GET'], async () => Response.json(storage.current?.links() ?? []))
   serve('papers', ['GET', 'POST'], async (req) => {
     if (req.method === 'GET') return Response.json(paper.parse(storage.active.paper(version(req))))

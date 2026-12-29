@@ -78,8 +78,8 @@ export function Parallel({
     latest.current = records
   }, [records])
 
-  async function run({ items, route, auxiliary, label }: Job) {
-    if (current.current || !items.length) return
+  async function run({ items, reuse, route, auxiliary, label }: Job) {
+    if (current.current || (!items.length && !reuse.length)) return
     const controller = new AbortController()
     const { signal } = controller
     current.current = controller
@@ -88,6 +88,14 @@ export function Parallel({
     start(true)
     tell({ text: '正在准备翻译…' })
     try {
+      if (reuse.length) {
+        await edit({ kind: 'translations', values: reuse })
+        if (!items.length) {
+          tell({ text: '已复用 ' + reuse.length + ' 句译文' })
+          return
+        }
+      }
+      signal.throwIfAborted()
       const model = auxiliary ? ((await paperModel(ctx, paper.sessions[0], signal)) ?? route) : route
       for (let i = 0; i < items.length; i += batchSize) {
         signal.throwIfAborted()
@@ -142,6 +150,7 @@ export function Parallel({
       }
       const remaining = items.filter((row) => !saved.has(row.key))
       const text =
+        (reuse.length ? '已复用 ' + reuse.length + ' 句 · ' : '') +
         '已保存 ' +
         saved.size +
         ' 句' +
@@ -243,6 +252,7 @@ export function Parallel({
     <aside className="er-aside er-parallel" aria-label="双语对照">
       {dialog && (
         <TranslateDialog
+          version={paper.id}
           ctx={ctx}
           doc={doc}
           page={page}

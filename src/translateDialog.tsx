@@ -3,7 +3,16 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { PDFDocumentProxy } from 'pdfjs-dist'
 import type { Translation } from './document.ts'
 import type { Sentence } from './sentences.ts'
-import { batchSize, collectPages, planTranslation, type Job, type Model } from './translatePlan.ts'
+import { request } from './pdf.ts'
+import {
+  matchPrevious,
+  type Reusable,
+  batchSize,
+  collectPages,
+  planTranslation,
+  type Job,
+  type Model,
+} from './translatePlan.ts'
 
 const preferenceKey = 'dsh-essay-reader.translation.v1'
 const scopes = { selection: '选句', page: '本页', range: '页码范围', all: '全文' }
@@ -26,6 +35,7 @@ function preferences(): Preferences {
 }
 
 type Props = {
+  version: string
   ctx: Context
   doc: PDFDocumentProxy
   page: number
@@ -42,6 +52,7 @@ type Props = {
 }
 
 export function TranslateDialog({
+  version,
   ctx,
   doc,
   page,
@@ -129,9 +140,31 @@ export function TranslateDialog({
     () => planTranslation(rows ?? [], records, skip, protect),
     [rows, records, skip, protect],
   )
-  const count = plan.items.length
+  const [pool, setPool] = useState<Reusable[]>()
+  const [reuse, enableReuse] = useState(true)
+  useEffect(() => {
+    const controller = new AbortController()
+    void request('previous?id=' + version, { signal: controller.signal })
+      .then((r) => r.json())
+      .then((result) => setPool(result))
+      .catch(() => {
+        if (!controller.signal.aborted) setPool([])
+      })
+    return () => controller.abort()
+  }, [version])
+  const matches = useMemo(() => matchPrevious(plan.items, pool ?? [], records), [plan.items, pool, records])
+  const take = skip && reuse ? matches : []
+  const local = new Set(take.map((t) => t.key))
+  const items = plan.items.filter((s) => !local.has(s.key))
+  const count = items.length
   const ready =
-    catalog.status === 'ready' && !!models.length && route && !unavailable && !problem && count > 0
+    catalog.status === 'ready' &&
+    !!models.length &&
+    route &&
+    !unavailable &&
+    !problem &&
+    !!pool &&
+    (count > 0 || take.length > 0)
 
   function begin() {
     if (!ready || !route) return
@@ -148,7 +181,8 @@ export function TranslateDialog({
       return result.reasoningEffort ? name + ' · ' + (level?.name ?? result.reasoningEffort) : name
     }
     run({
-      items: plan.items,
+      items,
+      reuse: take,
       route: { provider: route.provider, model: route.model, reasoningEffort: effort || undefined },
       auxiliary,
       label,
@@ -265,6 +299,12 @@ export function TranslateDialog({
         <small>正在读取 DSH 模型…</small>
       ) : null}
       <div className="er-translate-checks">
+        {skip && matches.length > 0 && (
+          <label>
+            <input type="checkbox" checked={reuse} onChange={(e) => enableReuse(e.target.checked)} />
+            复用其他版本的相同原句（{matches.length} 句）
+          </label>
+        )}
         <label>
           <input type="checkbox" checked={skip} onChange={(e) => setSkip(e.target.checked)} />
           跳过已译句
@@ -301,7 +341,7 @@ export function TranslateDialog({
       <footer>
         <button onClick={close}>取消</button>
         <button className="er-primary" disabled={!ready} onClick={begin}>
-          开始翻译
+          {count === 0 && take.length > 0 ? '仅复用译文' : '开始翻译'}
         </button>
       </footer>
     </dialog>

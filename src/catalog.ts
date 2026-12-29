@@ -149,6 +149,25 @@ export class LibraryStore {
     const row = this.version(id)
     return { ...JSON.parse(row.body), id, title: this.work(row.work).title }
   }
+  previousTranslations(id: string) {
+    const work = this.version(id).work
+    const candidates = new Map<string, { model: string; text: string } | null>()
+    for (const row of this.all(
+      "SELECT json_extract(body,'$.translations') AS translations FROM versions WHERE work=? AND id<>?",
+      work,
+      id,
+    )) {
+      for (const entry of JSON.parse(row.translations) as Paper['translations']) {
+        const source = entry.source.text
+        if (!entry.text.trim() || !source.trim()) continue
+        const previous = candidates.get(source)
+        if (previous === null) continue
+        if (entry.personal || (previous && previous.text !== entry.text)) candidates.set(source, null)
+        else candidates.set(source, { model: entry.model, text: entry.text })
+      }
+    }
+    return [...candidates].flatMap(([source, t]) => (t ? [{ source, ...t }] : []))
+  }
   links() {
     return this.all(
       "SELECT v.id,w.title,json_extract(v.body,'$.sessions') AS sessions FROM versions v JOIN works w ON w.id=v.work",
