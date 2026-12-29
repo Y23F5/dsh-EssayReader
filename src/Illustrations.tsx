@@ -3,6 +3,7 @@ import { OPS, type PDFDocumentProxy } from 'pdfjs-dist'
 import type { Anchor, Box, Change, Paper } from './document.ts'
 import { illustrations, renderSheet, type Visual } from './exportImages.ts'
 import { sentences } from './sentences.ts'
+import { MaterialActions } from './MaterialActions.tsx'
 import { Crop } from './Crop.tsx'
 
 type PageImages = { page: number; clips: Paper['clips']; visuals: Visual[]; error?: string }
@@ -46,23 +47,58 @@ export function useIllustrations(
   return enabled && state?.page === page && state.clips === clips ? state : undefined
 }
 
-export function Illustration({ image, open, active }: { image: Visual; open: () => void; active?: boolean }) {
+export function imageAnchor(image: Visual, local?: Box): Anchor {
+  const b = image.box
+  const box = local
+    ? {
+        x: b.x + local.x * b.w,
+        y: b.y + local.y * b.h,
+        w: b.w * local.w,
+        h: b.h * local.h,
+      }
+    : b
+  return { page: image.page, text: image.label + (local ? ' · 局部' : ''), image: true, boxes: [box] }
+}
+
+export function Illustration({
+  image,
+  open,
+  active,
+}: {
+  image: Visual
+  open: (select: boolean) => void
+  active?: boolean
+}) {
+  function placeTools({ currentTarget }: { currentTarget: HTMLElement }) {
+    const pane = currentTarget.closest('.er-pairs')
+    const top = currentTarget.getBoundingClientRect().top
+    currentTarget.toggleAttribute('data-below', !!pane && top - pane.getBoundingClientRect().top < 43)
+  }
   return (
-    <button
-      type="button"
-      className="er-illustration"
-      data-sentence={image.kind === 'formula' ? image.key : undefined}
-      data-active={active}
-      data-type={image.kind}
-      onClick={open}
-      title={image.label + ' · 放大并定位原文'}
-    >
-      <img alt={image.label} src={'data:image/png;base64,' + image.data} draggable={false} />
-    </button>
+    <div className="er-figure" onPointerEnter={placeTools} onFocusCapture={placeTools}>
+      <button
+        type="button"
+        className="er-illustration"
+        data-sentence={image.kind === 'formula' ? image.key : undefined}
+        data-active={active}
+        data-type={image.kind}
+        onClick={() => open(false)}
+        title={image.label + ' · 放大并定位原文'}
+      >
+        <img alt={image.label} src={'data:image/png;base64,' + image.data} draggable={false} />
+      </button>
+      <div role="group" className="er-figure-tools" aria-label={image.label + ' 操作'}>
+        <button type="button" onClick={() => open(true)}>
+          选局部
+        </button>
+        <MaterialActions items={[imageAnchor(image)]} />
+      </div>
+    </div>
   )
 }
 
 type ViewProps = {
+  local?: boolean
   doc: PDFDocumentProxy
   page: number
   item?: Visual
@@ -71,11 +107,13 @@ type ViewProps = {
   edit: (change: Change) => Promise<void>
   locate: (a: Anchor) => void
 }
-export function ImageView({ doc, page, item, changed, close, edit, locate }: ViewProps) {
+export function ImageView({ local = false, doc, page, item, changed, close, edit, locate }: ViewProps) {
   const dialog = useRef<HTMLDialogElement>(null)
   const [adjust, setAdjust] = useState(!item)
   const [original, show] = useState('')
   const [zoom, enlarge] = useState(false)
+  const [subset, choosing] = useState(local)
+  const [region, selectRegion] = useState<Box>()
   const [draft, select] = useState<Box>()
   const [busy, wait] = useState(false)
   const [error, report] = useState('')
@@ -112,7 +150,11 @@ export function ImageView({ doc, page, item, changed, close, edit, locate }: Vie
       wait(false)
     }
   }
-  const area = draft ?? item?.box
+  const area = adjust ? (draft ?? item?.box) : region
+  function toggleRegion() {
+    selectRegion(undefined)
+    choosing(!subset)
+  }
   return (
     <dialog
       className="er-figure-view"
@@ -130,45 +172,62 @@ export function ImageView({ doc, page, item, changed, close, edit, locate }: Vie
         {adjust ? (
           <span>在原页拖出范围</span>
         ) : (
-          <button onClick={() => enlarge(!zoom)}>{zoom ? '适合窗口' : '原始大小'}</button>
+          <>
+            <button onClick={() => enlarge(!zoom)}>{zoom ? '适合窗口' : '原始大小'}</button>
+            <button aria-pressed={subset} onClick={toggleRegion}>
+              {subset ? '使用整图' : '框选局部'}
+            </button>
+          </>
         )}
         <button aria-label="关闭原图" onClick={close}>
           ×
         </button>
       </header>
       <div className="er-figure-body">
-        {adjust ? (
-          original ? (
-            <div className="er-clip-page">
-              <img alt="裁剪原页" src={original} />
-              {area && (
-                <i
-                  style={{
-                    left: area.x * 100 + '%',
-                    top: area.y * 100 + '%',
-                    width: area.w * 100 + '%',
-                    height: area.h * 100 + '%',
-                  }}
-                />
-              )}
-              <Crop page={page} capture={(a) => select(a.boxes[0])} />
-            </div>
-          ) : (
-            !error && '正在载入原页…'
-          )
+        {adjust && !original ? (
+          !error && '正在载入原页…'
         ) : (
-          <img
-            className="er-figure-large"
-            alt={item!.label}
-            data-zoom={zoom}
-            src={'data:image/png;base64,' + item!.data}
-            onClick={() => enlarge(!zoom)}
-          />
+          <div className="er-clip-page">
+            {adjust ? (
+              <img alt="裁剪原页" src={original} />
+            ) : (
+              <img
+                className="er-figure-large"
+                alt={item!.label}
+                data-zoom={zoom}
+                src={'data:image/png;base64,' + item!.data}
+                draggable={false}
+                onClick={() => enlarge(!zoom)}
+              />
+            )}
+            {area && (
+              <i
+                style={{
+                  left: area.x * 100 + '%',
+                  top: area.y * 100 + '%',
+                  width: area.w * 100 + '%',
+                  height: area.h * 100 + '%',
+                }}
+              />
+            )}
+            {(adjust || subset) && (
+              <Crop page={page} capture={(a) => (adjust ? select : selectRegion)(a.boxes[0])} />
+            )}
+          </div>
         )}
       </div>
       <footer>
+        {!adjust && item && (
+          <div className="er-figure-actions">
+            {subset && !region ? (
+              <span>在图上拖动，选取要引用的区域</span>
+            ) : (
+              <MaterialActions items={[imageAnchor(item, region)]} close={close} />
+            )}
+          </div>
+        )}
         {error && <span role="alert">{error}</span>}
-        {changed && (
+        {changed && !subset && (
           <button disabled={busy} onClick={() => void save()}>
             {item?.key.startsWith('manual-') ? '移除裁图' : '恢复自动范围'}
           </button>
@@ -182,6 +241,8 @@ export function ImageView({ doc, page, item, changed, close, edit, locate }: Vie
               保存裁图
             </button>
           </>
+        ) : subset ? (
+          <button onClick={toggleRegion}>取消框选</button>
         ) : (
           <button
             onClick={() => {

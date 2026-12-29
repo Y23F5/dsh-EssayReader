@@ -7,6 +7,13 @@ export type Mark = Anchor & {
   color: 'gold' | 'mint' | 'rose' | 'blue'
   note: string
   question: boolean
+  extra?: Anchor[]
+  assets?: string[]
+}
+export function markParts(mark: Mark): Anchor[] {
+  return [mark, ...(mark.extra ?? [])].map(({ page, text, boxes, image }) =>
+    image ? { page, text, boxes, image } : { page, text, boxes },
+  )
 }
 export type Source = Anchor & { id: string }
 export type Pin = { id: string; session: string; turn: number; text: string; refs: string[] }
@@ -34,7 +41,7 @@ export type Change =
   | { kind: 'sources'; items: Source[] }
   | { kind: 'pin'; pin: Pin }
   | { kind: 'unpin'; id: string }
-  | { kind: 'mark'; value: Mark }
+  | { kind: 'mark'; value: Mark; images?: string[] }
   | { kind: 'unmark'; id: string }
   | { kind: 'position'; place: Place }
   | { kind: 'title'; title: string }

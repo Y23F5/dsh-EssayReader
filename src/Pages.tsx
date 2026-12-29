@@ -1,5 +1,6 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { TextLayer, type PDFDocumentProxy, type RenderTask } from 'pdfjs-dist'
+import { markParts } from './document.ts'
 import { Crop } from './Crop.tsx'
 import { Paint, selection } from './Notes.tsx'
 import type { Anchor, Mark, Paper, Place } from './document.ts'
@@ -107,7 +108,7 @@ export function Pages({
   onLoad,
 }: {
   reading: Reading
-  capture?: (a: Anchor) => void
+  capture?: (a: Anchor, x: number, y: number) => void
   onLoad: (pdf: PDFDocumentProxy) => void
   select: (a: Anchor[], x: number, y: number) => void
   edit: (m: Mark) => void
@@ -117,6 +118,17 @@ export function Pages({
   onPage: (page: number) => void
   zoom: number
 }) {
+  const regions = useMemo(() => {
+    const byPage = new Map<number, { mark: Mark; part: Anchor }[]>()
+    for (const mark of paper.marks) {
+      for (const part of markParts(mark)) {
+        const list = byPage.get(part.page) ?? []
+        list.push({ mark, part })
+        byPage.set(part.page, list)
+      }
+    }
+    return byPage
+  }, [paper.marks])
   const scroll = useRef<HTMLDivElement>(null)
   const [pdf, load] = useState<PDFDocumentProxy>()
   const [error, report] = useState('')
@@ -192,7 +204,16 @@ export function Pages({
   useLayoutEffect(() => {
     if (!pdf || !width || !jump) return
     const elem = scroll.current!.children[jump.page - 1] as HTMLElement
-    if (elem) scroll.current!.scrollTop = elem.offsetTop - 12 + elem.offsetHeight * (jump.offset ?? 0)
+    if (elem) {
+      const root = scroll.current!
+      root.scrollTop = elem.offsetTop - 12 + elem.offsetHeight * (jump.offset ?? 0)
+      const point = jump.focus?.boxes[0]
+      if (point) {
+        const x = elem.offsetLeft + point.x * elem.offsetWidth
+        const w = point.w * elem.offsetWidth
+        root.scrollLeft = x - Math.max(8, (root.clientWidth - w) / 2)
+      }
+    }
   }, [jump, pdf, !!width])
   const match = reading.focus
   useLayoutEffect(() => {
@@ -290,14 +311,13 @@ export function Pages({
         const r = elem.getBoundingClientRect(),
           x = (e.clientX - r.x) / r.width,
           y = (e.clientY - r.y) / r.height
-        const mark = paper.marks.find(
-          (m) =>
-            m.page === Number(elem.dataset.page) &&
-            m.boxes.some((b) => x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h),
+        const found = regions.get(Number(elem.dataset.page))?.find(({ part }) =>
+          part.boxes.some((b) => x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h),
         )
         const sentence = sentenceAt(e.target, e.clientX, e.clientY)
-        if (sentence) reading.click(sentence, 'pdf')
-        else if (mark) edit(mark)
+        if (found?.part.image) edit(found.mark)
+        else if (sentence) reading.click(sentence, 'pdf')
+        else if (found) edit(found.mark)
         else if (reading.enabled) reading.clear()
       }}
     >
@@ -338,10 +358,25 @@ export function Pages({
                   ))}
                 </div>
               )}
-              {visible.has(page) && capture && <Crop page={page} capture={capture} />}
+              {visible.has(page) && capture && (
+                <Crop
+                  page={page}
+                  capture={(a) => {
+                    const root = scroll.current!
+                    const parent = root.parentElement!.getBoundingClientRect()
+                    const pageBox = root.children[page - 1]!.getBoundingClientRect()
+                    const b = a.boxes[0]!
+                    capture(
+                      a,
+                      pageBox.left - parent.left + (b.x + b.w / 2) * pageBox.width,
+                      pageBox.top - parent.top + (b.y + b.h) * pageBox.height,
+                    )
+                  }}
+                />
+              )}
               {visible.has(page) && (
                 <Paint
-                  marks={paper.marks.filter((m) => m.page === page)}
+                  regions={regions.get(page) ?? []}
                   focus={jump?.focus?.page === page ? jump.focus : undefined}
                 />
               )}

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { PDFDocumentProxy } from 'pdfjs-dist'
-import type { Anchor, Box, Mark } from './document.ts'
+import { markParts, type Anchor, type Box, type Mark } from './document.ts'
 import { sentences, sourceOf, type Sentence } from './sentences.ts'
 
 export type Match = { row: Sentence; from: 'pdf' | 'translation' | 'step' }
@@ -128,11 +128,14 @@ export function useReading(
   }
   function markFor(row: Sentence, marks: Mark[]) {
     const local = exact(row)
-    return marks.find((m) => {
-      const area =
-        m.page === row.page ? local : row.other?.anchor.page === m.page ? row.other.anchor : undefined
-      return area && m.boxes.some((box) => area.boxes.some((b) => overlaps(box, b)))
-    })
+    return marks.find((m) =>
+      markParts(m).some((part) => {
+        if (part.image && row.kind !== 'formula') return false
+        const area =
+          part.page === row.page ? local : row.other?.anchor.page === part.page ? row.other.anchor : undefined
+        return area && part.boxes.some((box) => area.boxes.some((b) => overlaps(box, b)))
+      }),
+    )
   }
   function point(row: Sentence | undefined, from: Match['from']) {
     if (!enabled || lock) return

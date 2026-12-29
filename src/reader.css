@@ -216,6 +216,7 @@
   font-size: 13px;
   transform: translate(-50%, 9px);
   max-width: 98%;
+  flex-wrap: wrap;
   white-space: nowrap;
 }
 .er-aside {
@@ -253,7 +254,75 @@
   background: var(--er-bg);
   z-index: 2;
 }
+.er-parts > div {
+  display: flex;
+  align-items: flex-start;
+  gap: 3px;
+  margin-bottom: 5px;
+}
+.er-parts > div > button + button {
+  flex: none;
+  color: var(--er-muted);
+}
+.er-editor fieldset {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+.er-editor .er-collect {
+  margin-left: auto;
+  color: var(--er-accent);
+}
+.er-collecting {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  padding: 4px 14px;
+  gap: 4px 12px;
+  font-size: 12px;
+  color: var(--er-muted);
+  border-bottom: 1px solid var(--er-border);
+}
+.er-collecting button,
+.er-root .er-append {
+  color: var(--er-accent);
+}
+.er-collecting button {
+  margin-left: auto;
+}
+.er-parts {
+  margin-block: 6px;
+}
+.er-region-preview {
+  display: block;
+  min-height: 20px;
+  margin-top: 6px;
+}
+.er-region-preview img {
+  display: block;
+  max-width: 100%;
+  max-height: 160px;
+  border-radius: 4px;
+}
+.er-material .er-region-preview {
+  display: inline-block;
+  vertical-align: middle;
+  margin: 0 6px 0 0;
+}
+.er-material .er-region-preview img {
+  max-width: 86px;
+  max-height: 52px;
+}
+.er-paint [data-image='true'] i {
+  background: transparent;
+  border: 2px solid var(--ink);
+  outline: 1px solid #fff;
+  border-radius: 3px;
+}
+.er-editor .er-locate,
 .er-mark .er-locate {
+  min-width: 0;
   color: var(--er-muted);
   font-size: 12px;
   text-align: left;
@@ -490,6 +559,58 @@ body:has(.er-root) > .hiddenCanvasElement[lang] {
 .er-figure-hint button {
   color: var(--er-fg);
 }
+.er-figure {
+  position: relative;
+}
+.er-figure-tools,
+.er-figure-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px;
+}
+.er-figure-actions {
+  margin-right: auto;
+}
+.er-figure-actions span {
+  color: var(--er-muted);
+}
+.er-figure-tools {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% - 2px);
+  z-index: 2;
+  border: 1px solid var(--er-border);
+  box-shadow: 0 3px 12px #0002;
+  border-radius: 10px;
+  padding: 3px;
+  background: var(--er-bg);
+  opacity: 0;
+  pointer-events: none;
+  font-size: 12px;
+  transition: opacity 0.12s;
+}
+.er-figure[data-below] .er-figure-tools {
+  top: calc(100% - 2px);
+  bottom: auto;
+}
+.er-figure[data-below]:has([data-type='visual']) .er-figure-tools {
+  top: 4px;
+  right: 4px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .er-figure-tools {
+    transition: none;
+  }
+}
+.er-figure-tools > button {
+  padding: 4px 6px;
+}
+.er-figure:hover .er-figure-tools,
+.er-figure:focus-within .er-figure-tools {
+  opacity: 1;
+  pointer-events: auto;
+}
 .er-root .er-illustration {
   display: block;
   max-width: 100%;
@@ -579,7 +700,7 @@ body:has(.er-root) > .hiddenCanvasElement[lang] {
   margin: auto;
   width: fit-content;
 }
-.er-clip-page img {
+.er-clip-page img:not(.er-figure-large) {
   display: block;
   max-height: 72dvh;
   max-width: 90vw;

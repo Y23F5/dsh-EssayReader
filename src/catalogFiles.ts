@@ -5,6 +5,7 @@ import {
   lstatSync,
   mkdirSync,
   readFileSync,
+  readdirSync,
   realpathSync,
   renameSync,
   rmSync,
@@ -12,7 +13,8 @@ import {
 } from 'node:fs'
 import { readdir, realpath, stat } from 'node:fs/promises'
 import { extname, isAbsolute, join, relative } from 'node:path'
-import type { Paper } from './document.ts'
+import { markParts, type Paper } from './document.ts'
+import { png } from './exportHost.ts'
 
 export function directory(folder: string, create = false) {
   if (!isAbsolute(folder)) throw Error('请输入完整目录路径')
@@ -73,6 +75,33 @@ export function atomic(path: string, value: string) {
     rmSync(temp, { force: true })
   }
 }
+const media = 'note-images'
+const assetName = /^er-[a-f0-9]{64}\.png$/
+function imageName(bytes: Buffer) {
+  return 'er-' + createHash('sha256').update(bytes).digest('hex') + '.png'
+}
+
+// Crops are immutable. A copied Markdown reference survives recomposing or undoing a mark.
+export function saveMarkImages(root: string, id: string, images: string[]) {
+  if (!/^[a-f0-9]{64}$/.test(id)) throw Error('版本编号无效')
+  if (images.some((data) => !png(data))) throw Error('批注图片格式有误，请重新框选')
+  const folder = localFolder(localFolder(root, 'Papers', true), id, true)
+  const dir = localFolder(folder, media, true)
+  return images.map((data) => {
+    const bytes = Buffer.from(data, 'base64')
+    const name = imageName(bytes)
+    const target = join(dir, name)
+    if (existsSync(target)) {
+      const stat = lstatSync(target)
+      if (!stat.isFile() || stat.size !== bytes.length || !readFileSync(target).equals(bytes))
+        throw Error('批注图片在外部被修改，请检查 ' + target)
+    } else {
+      writeFileSync(target, bytes, { flag: 'wx', flush: true })
+    }
+    return name
+  })
+}
+
 const begin = '<!-- essay-reader:begin -->',
   end = '<!-- essay-reader:end -->'
 const quote = (value: string) =>
@@ -89,9 +118,16 @@ function notes(p: Paper) {
         ' 页 · ' +
         { mint: '薄荷', gold: '金色', rose: '玫瑰', blue: '蓝色' }[m.color] +
         (m.question ? ' · 待问' : ''),
-      quote(m.text || '框选区域'),
-      m.note,
     )
+    let index = 0
+    for (const part of markParts(m)) {
+      const file = part.image && m.assets?.[index++]
+      const label = '第 ' + part.page + ' 页 · ' + (part.text || '框选区域')
+      if (file && assetName.test(file))
+        blocks.push('![' + label.replace(/[\[\]<>\\\r\n]/g, ' ') + '](' + media + '/' + file + ')')
+      else blocks.push(quote(label))
+    }
+    blocks.push(m.note)
   }
   for (const pin of p.pins)
     blocks.push('## 页边摘录 · 第 ' + pin.turn + ' 轮', quote(pin.text), pin.refs.join(' '))
@@ -122,7 +158,20 @@ function recordFiles(root: string, id: string) {
   if (!/^[a-f0-9]{64}$/.test(id)) throw Error('版本编号无效')
   if (!existsSync(join(root, 'Papers', id))) return []
   const folder = localFolder(localFolder(root, 'Papers', false), id, false)
-  return ['笔记.md', 'translation.json'].map((name) => join(folder, name)).filter((path) => existsSync(path))
+  const files = ['笔记.md', 'translation.json']
+    .map((name) => join(folder, name))
+    .filter((path) => existsSync(path))
+  if (existsSync(join(folder, media))) {
+    const dir = localFolder(folder, media, false)
+    for (const name of readdirSync(dir)) {
+      if (!assetName.test(name)) continue
+      const path = join(dir, name)
+      const stat = lstatSync(path)
+      if (stat.isFile() && stat.size <= 18 * 1024 * 1024 && imageName(readFileSync(path)) === name)
+        files.push(path)
+    }
+  }
+  return files
 }
 export function recordState(root: string, id: string) {
   return recordFiles(root, id).map((file) => {

@@ -1,4 +1,8 @@
 import { useState } from 'react'
+import type { PDFDocumentProxy } from 'pdfjs-dist'
+import { markParts } from './document.ts'
+import { MaterialButton } from './MaterialButton.tsx'
+import { RegionPreview } from './RegionPreview.tsx'
 import type { Anchor, Mark, Paper } from './document.ts'
 
 const colors = { gold: '金黄', mint: '薄荷', blue: '蓝色', rose: '粉色' }
@@ -39,12 +43,12 @@ export function selection(root: HTMLElement): Anchor[] {
   return result
 }
 
-export function Paint({ marks, focus }: { marks: Mark[]; focus?: Anchor }) {
+export function Paint({ regions, focus }: { regions: { mark: Mark; part: Anchor }[]; focus?: Anchor }) {
   return (
     <div className="er-paint">
-      {marks.map((mark) => (
-        <div key={mark.id} data-color={mark.color}>
-          {mark.boxes.map((b, i) => (
+      {regions.map(({ mark, part }, index) => (
+        <div key={mark.id + ':' + index} data-color={mark.color} data-image={part.image}>
+          {part.boxes.map((b, i) => (
             <i
               key={i}
               style={{
@@ -73,69 +77,133 @@ export function Paint({ marks, focus }: { marks: Mark[]; focus?: Anchor }) {
   )
 }
 
-export function MarkEditor({
+function Parts({
   mark,
+  doc,
+  locate,
+  remove,
+}: {
+  mark: Mark
+  doc?: PDFDocumentProxy
+  locate: (a: Anchor) => void
+  remove?: (index: number) => void
+}) {
+  const parts = markParts(mark)
+  return (
+    <div className="er-parts">
+      {parts.map((part, i) => (
+        <div key={i}>
+          <button type="button" className="er-locate" title="定位原文" onClick={() => locate(part)}>
+            <span>
+              第 {part.page} 页{part.image ? ' · ' + part.text : ''}
+              {i === 0 && mark.question ? ' · 待问' : ''} ↗
+            </span>
+            {part.image ? <RegionPreview doc={doc} part={part} /> : <blockquote>{part.text}</blockquote>}
+          </button>
+          {remove && parts.length > 1 && (
+            <button
+              type="button"
+              title="移除这一项"
+              aria-label={'移除第 ' + (i + 1) + ' 项材料'}
+              onClick={() => remove(i)}
+            >
+              ×
+            </button>
+          )}
+        </div>
+      ))}
+    </div>
+  )
+}
+
+export function MarkEditor({
+  mark: value,
+  doc,
+  locate,
+  change: set,
+  collect,
   onSave,
   close,
 }: {
   mark: Mark
-  onSave: (value: Mark) => void
+  doc?: PDFDocumentProxy
+  locate: (a: Anchor) => void
+  change: (m: Mark) => void
+  collect: () => void
+  onSave: (value: Mark) => Promise<void>
   close: () => void
 }) {
-  const [value, set] = useState(mark)
+  const [saving, wait] = useState(false)
+  function remove(index: number) {
+    const [first, ...extra] = markParts(value).filter((_, i) => i !== index)
+    if (first)
+      set({ ...first, extra, id: value.id, color: value.color, note: value.note, question: value.question })
+  }
   return (
     <form
       className="er-editor"
-      onSubmit={(e) => {
+      onSubmit={async (e) => {
         e.preventDefault()
-        onSave(value)
+        if (saving) return
+        wait(true)
+        try {
+          await onSave(value)
+        } catch {
+          wait(false)
+        }
       }}
       onKeyDown={(e) => {
-        if (e.key === 'Escape') close()
+        if (e.key === 'Escape' && !saving) close()
       }}
     >
-      <div className="er-row">
-        {Object.entries(colors).map(([color, label]) => (
+      <fieldset disabled={saving}>
+        <div className="er-row">
+          {Object.entries(colors).map(([color, label]) => (
+            <button
+              type="button"
+              key={color}
+              data-color={color}
+              title={label}
+              aria-label={label}
+              aria-pressed={value.color === color}
+              onClick={() => set({ ...value, color: color as Mark['color'] })}
+            />
+          ))}
           <button
             type="button"
-            key={color}
-            data-color={color}
-            title={label}
-            aria-label={label}
-            aria-pressed={value.color === color}
-            onClick={() => set({ ...value, color: color as Mark['color'] })}
-          />
-        ))}
-        <button
-          type="button"
-          aria-pressed={value.question}
-          onClick={() => set({ ...value, question: !value.question })}
-        >
-          待问
-        </button>
-      </div>
-      <blockquote>{value.text}</blockquote>
-      <textarea
-        autoFocus
-        placeholder={value.question ? '想弄懂什么？' : '写下备注…'}
-        value={value.note}
-        onChange={(e) => set({ ...value, note: e.target.value })}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) e.currentTarget.form?.requestSubmit()
-        }}
-      />
-      <div className="er-row">
-        <button type="button" onClick={close}>
-          取消
-        </button>
-        <button className="er-primary">保存</button>
-      </div>
+            aria-pressed={value.question}
+            onClick={() => set({ ...value, question: !value.question })}
+          >
+            待问
+          </button>
+          <button className="er-collect" type="button" onClick={collect}>
+            ＋ 添加材料
+          </button>
+        </div>
+        <Parts mark={value} doc={doc} locate={locate} remove={remove} />
+        <textarea
+          autoFocus
+          placeholder={value.question ? '想弄懂什么？' : '写下备注…'}
+          value={value.note}
+          onChange={(e) => set({ ...value, note: e.target.value })}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) e.currentTarget.form?.requestSubmit()
+          }}
+        />
+        <div className="er-row">
+          <button type="button" onClick={close}>
+            取消
+          </button>
+          <button className="er-primary">保存</button>
+        </div>
+      </fieldset>
     </form>
   )
 }
 
 export function Notes({
   paper,
+  doc,
   locate,
   edit,
   remove,
@@ -143,6 +211,7 @@ export function Notes({
 }: {
   ask: (m: Mark) => void
   paper: Paper
+  doc?: PDFDocumentProxy
   locate: (m: Anchor) => void
   edit: (m: Mark) => void
   remove: (m: Mark) => void
@@ -163,20 +232,20 @@ export function Notes({
       </div>
       {!marks.length && (
         <p className="er-hint">
-          {waiting ? '选中原文后可以把疑问留在这里。' : '选中原文即可划线、写备注或暂存问题。'}
+          {waiting ? '选中原文后可以把疑问留在这里。' : '选中文字或框选图表，写备注或暂存问题。'}
         </p>
       )}
       {marks.map((m) => (
         <article className="er-mark" key={m.id} data-color={m.color}>
-          <button className="er-locate" onClick={() => locate(m)}>
-            第 {m.page} 页 {m.question ? ' · 待问' : ''}
-            <blockquote>{m.text}</blockquote>
-          </button>
+          <Parts mark={m} doc={doc} locate={locate} />
           {m.note && <p>{m.note}</p>}
           <div className="er-row">
             <button onClick={() => ask(m)}>提问</button>
+            <MaterialButton items={markParts(m)} note={m.note} />
             <button onClick={() => edit(m)}>编辑</button>
-            <button onClick={() => remove(m)}>取消划线</button>
+            <button onClick={() => remove(m)}>
+              {m.image || m.extra?.length || m.note || m.question ? '移除批注' : '取消划线'}
+            </button>
           </div>
         </article>
       ))}

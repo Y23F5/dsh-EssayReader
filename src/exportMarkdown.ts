@@ -1,5 +1,5 @@
 import { isTable } from './layout.ts'
-import type { Paper } from './document.ts'
+import { markParts, type Paper, type Box } from './document.ts'
 import type { Sentence } from './sentences.ts'
 
 export const formats = { sentence: '逐句中英', paragraph: '逐段中英', chinese: '中文全文' }
@@ -34,6 +34,16 @@ export function isMath(text: string) {
 // A continued sentence has the same key on both pages. Keep only its first occurrence.
 export function plan<T extends Row>(paper: Paper, pages: Sheet<T>[], options: Options) {
   const translations = new Map(paper.translations.map((t) => [t.key, t]))
+  const captures = new Map<number, { id: string; boxes: Box[] }[]>()
+  if (options.marks)
+    for (const m of paper.marks) {
+      for (const [i, part] of markParts(m).entries()) {
+        if (!part.image || !part.boxes.length) continue
+        const page = captures.get(part.page) ?? []
+        page.push({ id: captureKey(m.id, i), boxes: part.boxes })
+        captures.set(part.page, page)
+      }
+    }
   const seen = new Set<string>()
   let reference = false,
     total = 0,
@@ -66,9 +76,20 @@ export function plan<T extends Row>(paper: Paper, pages: Sheet<T>[], options: Op
     const number = index + 1
     const marks = options.marks ? paper.marks.filter((m) => m.page === number) : []
     const hiddenReferences = reference && !options.references && !rows.length
-    return { number, rows, marks, unreadable: page.unreadable, hiddenReferences }
+    return {
+      number,
+      rows,
+      marks,
+      captures: captures.get(number) ?? [],
+      unreadable: page.unreadable,
+      hiddenReferences,
+    }
   })
   return { sheets, done, total, unreadable }
+}
+
+function captureKey(id: string, index: number) {
+  return index ? id + ':' + index : id
 }
 
 // PDF text and annotations are untrusted. Preserve recognized math spans, never raw HTML or embeds.
@@ -99,10 +120,10 @@ export function markdown(paper: Paper, pages: ExportPage[], options: Options, pd
     if (sheet.hiddenReferences && !marks.length) continue
     lines.push('## [第 ' + number + ' 页](<' + pdf + '#page=' + number + '>)')
     if (sheet.unreadable) lines.push('本页未提取到文字，请查看原页。')
-    function embed(kind: Illustration['kind'], key: string, label: string) {
-      const i = images.findIndex((img) => img.kind === kind && img.key === key)
-      if (i < 0) return false
-      lines.push('![' + label + ' · 第 ' + number + ' 页](' + assets + '/' + imageName(number, i) + ')')
+    function embed(kind: Illustration['kind'], key: string, label: string, page = number) {
+      const i = pages[page - 1]?.images.findIndex((img) => img.kind === kind && img.key === key)
+      if (i === undefined || i < 0) return false
+      lines.push('![' + label + ' · 第 ' + page + ' 页](' + assets + '/' + imageName(page, i) + ')')
       return true
     }
     const placed = new Set<string>()
@@ -159,7 +180,11 @@ export function markdown(paper: Paper, pages: ExportPage[], options: Options, pd
         embed('visual', img.key, '原图表或原页')
     if (marks.length) lines.push('### 批注')
     for (const mark of marks) {
-      if (!mark.image || !embed('mark', mark.id, '批注选区')) lines.push('> ' + prose(mark.text))
+      for (const [i, part] of markParts(mark).entries()) {
+        if (part.image && embed('mark', captureKey(mark.id, i), prose(part.text || '批注选区'), part.page))
+          continue
+        lines.push('> 第 ' + part.page + ' 页 · ' + prose(part.text || '批注选区'))
+      }
       if (mark.note) lines.push(mark.note.split(/\r?\n/).map(prose).join('  \n'))
     }
   }

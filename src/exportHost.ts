@@ -49,7 +49,7 @@ function fail(error: string, status = 400) {
 }
 
 // Accept only complete canvas PNGs. Do not trust MIME labels, extensions or caller-provided paths.
-function png(data: string) {
+export function png(data: string) {
   const bytes = Buffer.from(data, 'base64')
   if (bytes.toString('base64') !== data || bytes.toString('hex', 0, 8) !== '89504e470d0a1a0a') return false
   let hasData = false
@@ -173,11 +173,12 @@ export async function saveExport(
           ? options.visuals && !sheet.hiddenReferences
           : img.kind === 'formula'
             ? sheet.rows.some((r) => r.formula && r.key === img.key)
-            : sheet.marks.some((m) => m.image && m.id === img.key)
+            : sheet.captures.some((m) => m.id === img.key)
       if (!allowed || keys.has(key) || !png(img.data)) return fail('导出图片与论文不匹配或 PNG 数据不完整')
       keys.add(key)
       files.push({ name: imageName(sheet.number, i), data: img.data })
     }
+    if (sheet.captures.some((m) => !keys.has('mark:' + m.id))) return fail('批注选区已变化，请重新导出', 409)
   }
   let assets = ''
   const written: string[] = []

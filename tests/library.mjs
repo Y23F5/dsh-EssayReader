@@ -12,6 +12,7 @@ import {
   writeFileSync,
 } from 'node:fs'
 import { Libraries } from '../src/catalog.ts'
+import { markParts } from '../src/document.ts'
 
 async function setup(t) {
   const tmp = mkdtempDisposableSync(join(tmpdir(), 'essay-'))
@@ -130,6 +131,50 @@ test('永久删除要求两次确认，变更使确认失效，保留 PDF 与手
   assert.equal(readFileSync(file, 'utf8'), '%PDF-1.7 first')
   const res = await service.run({ kind: 'scan', library })
   assert.equal(res.pending.length + res.catalog.works.length, 0)
+})
+
+test('单条批注跨页保存图文与 PNG，版本重开、个人笔记和删除范围保持独立', async (t) => {
+  const { root, location, file, store, ingest } = await setup(t)
+  const { id: work, current: id } = await ingest({ kind: 'import', paths: [file] })
+  const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='
+  const region = { image: true, page: 4, text: '公式 (2)', boxes: [{ x: 0.2, y: 0.3, w: 0.4, h: 0.1 }] }
+  const value = { ...mark, extra: [region, { ...source, page: 6, text: 'Second.' }] }
+  const folder = join(root, 'Papers', id)
+  const md = join(folder, '笔记.md')
+  mkdirSync(folder, { recursive: true })
+  appendFileSync(md, '手写内容')
+  assert.throws(() => store.save(id, { kind: 'mark', value, images: ['invalid'] }), /图片格式/)
+  assert.throws(
+    () =>
+      store.save(id, { kind: 'mark', value: { ...value, extra: [{ ...region, page: 7 }] }, images: [png] }),
+    /页码/,
+  )
+  assert.equal(store.paper(id).marks.length, 0)
+  store.save(id, { kind: 'mark', value, images: [png] })
+  const live = readFileSync(md, 'utf8')
+  assert.match(
+    live,
+    /第 3 页 · Some text\.[\s\S]*第 4 页 · 公式 \(2\)[\s\S]*第 6 页 · Second\.[\s\S]*中文注释[\s\S]*手写内容/,
+  )
+  const relative = live.match(/\]\((note-images\/er-[a-f0-9]{64}\.png)\)/)[1]
+  const image = join(folder, relative)
+  assert.equal(readFileSync(image, 'base64'), png)
+  const reopened = new Libraries(location)
+  try {
+    assert.deepEqual(markParts(reopened.active.paper(id).marks[0]), [source, ...value.extra])
+  } finally {
+    reopened.close()
+  }
+  store.save(id, { kind: 'unmark', id: value.id })
+  assert.doesNotMatch(readFileSync(md, 'utf8'), /公式/)
+  store.save(id, { kind: 'mark', value, images: [png] })
+  assert.equal(readFileSync(md, 'utf8'), live)
+  const extra = join(folder, 'note-images', 'user.png')
+  writeFileSync(extra, 'keep')
+  const consent = store.remove(work, store.remove(work).token)
+  store.remove(work, consent.token, true)
+  assert.equal(existsSync(image), false)
+  assert.equal(readFileSync(extra, 'utf8'), 'keep')
 })
 
 test('题名不同的论文可手动合并，拆分时阅读记录随版本保留', async (t) => {

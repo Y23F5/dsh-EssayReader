@@ -277,6 +277,58 @@ test('real PDF.js image, equation and image annotation become PNGs with resolvab
   }
 })
 
+test('mixed annotations render each crop on its own source page, then group them under one note', async (t) => {
+  const { data, paper, send } = await sandbox(t)
+  const original = await getDocument({
+    data: Uint8Array.from(data),
+    standardFontDataUrl: join(process.cwd(), 'node_modules', 'pdfjs-dist', 'standard_fonts') + '/',
+  }).promise
+  t.after(() => original.destroy())
+  const rendered = []
+  const doc = {
+    getPage(page) {
+      rendered.push(page)
+      return original.getPage(1)
+    },
+  }
+  const signal = new AbortController().signal
+  const region = { image: true, boxes: [{ x: 0.1, y: 0.3, w: 0.2, h: 0.1 }], page: 2, text: 'Table 2' }
+  paper.translations = []
+  paper.marks = [
+    {
+      ...sample.marks[0],
+      note: 'single note',
+      extra: [region, { page: 1, text: 'more', boxes: [] }, { ...region, page: 3, text: 'Formula 1' }],
+    },
+  ]
+  const options = { ...defaults, visuals: false, formulas: false, references: false, marks: true }
+  const pages = await exportPages(
+    doc,
+    paper,
+    sheets,
+    options,
+    OPS,
+    signal,
+    () => {},
+    () => original.canvasFactory.create(1, 1).canvas,
+  )
+  assert.deepEqual(rendered, [2, 3])
+  const bad = structuredClone(pages)
+  bad[2].images = []
+  assert.equal((await send({ pages: bad, options, done: 0 })).status, 409)
+  const res = await send({ pages, options, done: 0 })
+  assert.equal(res.status, 200)
+  const result = await res.json()
+  assert.equal(result.images, 2)
+  const body = await readFile(result.path, 'utf8')
+  assert.match(
+    body,
+    /第 1 页 · First[\s\S]*Table 2 · 第 2 页[\s\S]*p2-1\.png[\s\S]*第 1 页 · more[\s\S]*Formula 1 · 第 3 页[\s\S]*p3-1\.png[\s\S]*single note/,
+  )
+  assert.equal(body.match(/single note/g)?.length, 1)
+  assert.doesNotMatch(markdown(paper, pages, defaults, 'p.pdf', 'root'), /single note|Table 2/)
+})
+
 test('concurrent writes beside PDF and to custom directory never replace existing files', async (t) => {
   const { root, dir, data, path, send } = await sandbox(t)
   const first = await (await send({ destination: 'pdf' })).json()

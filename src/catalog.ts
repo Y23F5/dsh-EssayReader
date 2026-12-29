@@ -11,10 +11,11 @@ import {
   fingerprint,
   walk,
   writeRecords,
+  saveMarkImages,
   removeRecords,
   recordState,
 } from './catalogFiles.ts'
-import { update, type Paper, type Change } from './document.ts'
+import { markParts, update, type Paper, type Change } from './document.ts'
 import type { Catalog, Work, Receipt, Action, Metadata, Listing } from './libraryTypes.ts'
 
 const signature = 0x45535231
@@ -263,6 +264,25 @@ export class LibraryStore {
         })
       )
         throw Error('引文已更新，请重新打开论文')
+      if (change.kind === 'mark') {
+        const parts = markParts(change.value)
+        if (parts.some((s) => s.page < 1 || s.page > p.pages)) throw Error('批注页码超出范围')
+        const regions = parts.filter((s) => s.image)
+        if (
+          regions.some(
+            (s) =>
+              s.boxes.length !== 1 ||
+              s.boxes.some((b) => b.w <= 0 || b.h <= 0 || b.x + b.w > 1.00001 || b.y + b.h > 1.00001),
+          )
+        )
+          throw Error('请在原页中重新框选批注范围')
+        const images = change.images ?? []
+        if (regions.length !== images.length) throw Error('批注图片数量与选区不一致')
+        if (images.length) {
+          const assets = saveMarkImages(this.root, id, images)
+          change = { ...change, value: { ...change.value, assets } }
+        }
+      }
       const next = { ...update(p, change), touched: Date.now() }
       this.run('UPDATE versions SET body=? WHERE id=?', JSON.stringify(next), id)
       this.run('UPDATE works SET touched=?,title=? WHERE id=?', next.touched, next.title, work)

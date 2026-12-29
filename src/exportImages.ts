@@ -186,7 +186,7 @@ export async function illustrations(
   signal: AbortSignal,
   create: CanvasFactory = factory,
   options = { visuals: true, formulas: true },
-  captures: Paper['marks'] = [],
+  captures: { id: string; boxes: Box[] }[] = [],
 ) {
   signal.throwIfAborted()
   const figures = rows.filter(
@@ -277,7 +277,7 @@ export async function exportPages(
   const result: ExportPage[] = []
   let size = 0
   for (const sheet of plan(paper, sheets, options).sheets) {
-    const { number, rows, marks } = sheet
+    const { number, rows, captures } = sheet
     signal.throwIfAborted()
     progress(number)
     const source = sheets[number - 1]!
@@ -298,7 +298,7 @@ export async function exportPages(
             !!paper.clips?.some((c) => c.page === number)),
         formulas: options.formulas,
       },
-      marks.filter((m) => m.image && m.boxes.length),
+      captures,
     )
     const all = [...visuals.map(({ key, kind, data }) => ({ key, kind, data })), ...images]
     for (const img of all) size += img.data.length

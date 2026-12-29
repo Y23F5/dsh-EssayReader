@@ -1,5 +1,7 @@
-import { Fragment } from 'react'
-import { useIllustrations, ImageView, Illustration } from './Illustrations.tsx'
+import { Fragment, useContext } from 'react'
+import { AnnotationContext } from './MaterialActions.tsx'
+import { MaterialButton } from './MaterialButton.tsx'
+import { imageAnchor, useIllustrations, ImageView, Illustration } from './Illustrations.tsx'
 import type { Visual } from './exportImages.ts'
 import { useLayoutEffect, useEffect, useMemo, useRef, useState } from 'react'
 import type { Context } from '@deepseek-ai/cordis'
@@ -47,7 +49,8 @@ export function Parallel({
   const { rows, focus, lock } = reading
   const picker = useTranslationModel(ctx)
   const sheet = useIllustrations(doc, page, paper.clips, !selected)
-  const [viewer, view] = useState<{ page: number; item?: Visual }>()
+  const actions = useContext(AnnotationContext)!
+  const [viewer, view] = useState<{ page: number; item?: Visual; local?: boolean }>()
   const visuals = sheet?.visuals ?? []
   function picture(item: Visual) {
     return (
@@ -55,9 +58,9 @@ export function Parallel({
         key={item.key}
         image={item}
         active={item.kind === 'formula' && focus?.row.key === item.key}
-        open={() => {
-          locate({ page: item.page, boxes: [item.box], text: item.label, image: true })
-          view({ page: item.page, item })
+        open={(local) => {
+          locate(imageAnchor(item))
+          view({ page: item.page, item, local })
         }}
       />
     )
@@ -231,6 +234,8 @@ export function Parallel({
   )
   const active = rows.find((s) => s.key === lock?.row.key)
   const mark = active && marked.get(active.key)
+  const equation = active && visuals.find((v) => v.kind === 'formula' && v.key === active.key)
+  const selection = active && (equation ? imageAnchor(equation) : reading.anchor(active))
   const value = active && lookup(active)
   const editing = !!pending && pending.key === value?.key
   const done = content.filter((row) => lookup(row)).length
@@ -312,6 +317,7 @@ export function Parallel({
         <ImageView
           doc={doc}
           page={viewer.page}
+          local={viewer.local}
           item={viewer.item}
           changed={!!paper.clips?.some((c) => c.page === viewer.page && c.key === viewer.item?.key)}
           close={() => view(undefined)}
@@ -436,7 +442,7 @@ export function Parallel({
         {visuals.filter((v) => v.key === 'visual' || v.key.startsWith('manual-')).map(picture)}
       </div>
       <footer className="er-reading-foot">
-        {active ? (
+        {active && selection ? (
           <>
             <div className="er-row">
               <button aria-label="上一句" disabled={active === rows[0]} onClick={() => move(-1)}>
@@ -462,15 +468,20 @@ export function Parallel({
                   改译
                 </button>
               )}
-              {mark ? (
+              {actions.appending ? (
+                <button className="er-append" onClick={() => actions.annotate([selection], false)}>
+                  加入当前批注
+                </button>
+              ) : mark ? (
                 <button title={mark.note || '调整颜色、备注或待问'} onClick={() => openMark(mark)}>
                   批注
                 </button>
               ) : (
-                <button onClick={() => void markSentence(reading.anchor(active))}>划线</button>
+                <button onClick={() => void markSentence(selection).catch(() => {})}>划线</button>
               )}
-              <button onClick={() => ask([reading.anchor(active)])}>提问</button>
-              <button title="原文定位" onClick={() => locate(reading.anchor(active))}>
+              <button onClick={() => ask([selection])}>提问</button>
+              <MaterialButton items={[selection]} />
+              <button title="原文定位" onClick={() => locate(selection)}>
                 定位
               </button>
               <button

@@ -25,6 +25,7 @@ const mark = anchor.extend({
   color: z.enum(['gold', 'mint', 'blue', 'rose']),
   note: z.string(),
   question: z.boolean(),
+  extra: z.array(anchor).optional(),
 })
 const source = anchor.extend({ id: z.string().regex(/^R[0-9]+$/) })
 const pin = z.object({
@@ -70,7 +71,18 @@ const patch = z.object({
     z.object({ kind: z.literal('sources'), items: z.array(source) }),
     z.object({ kind: z.literal('pin'), pin }),
     z.object({ kind: z.literal('unpin'), id: z.uuid() }),
-    z.object({ kind: z.literal('mark'), value: mark }),
+    z.object({
+      kind: z.literal('mark'),
+      value: mark,
+      images: z
+        .array(
+          z
+            .string()
+            .min(60)
+            .max(24 * 1024 * 1024),
+        )
+        .optional(),
+    }),
     z.object({ kind: z.literal('unmark'), id: z.uuid() }),
     z.object({ kind: z.literal('position'), place }),
     z.object({ kind: z.literal('title'), title }),
