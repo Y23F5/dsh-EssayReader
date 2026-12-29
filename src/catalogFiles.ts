@@ -111,6 +111,16 @@ const quote = (value: string) =>
     .join('\n')
 function notes(p: Paper) {
   const blocks = [begin, '# ' + p.title]
+  function parts(items: ReturnType<typeof markParts>, assets?: string[]) {
+    let index = 0
+    for (const part of items) {
+      const file = part.image && assets?.[index++]
+      const label = '第 ' + part.page + ' 页 · ' + (part.text || '框选区域')
+      if (file && assetName.test(file))
+        blocks.push('![' + label.replace(/[\[\]<>\\\r\n]/g, ' ') + '](' + media + '/' + file + ')')
+      else blocks.push(quote(label))
+    }
+  }
   for (const m of [...p.marks].sort((a, b) => a.page - b.page)) {
     blocks.push(
       '## 第 ' +
@@ -119,18 +129,16 @@ function notes(p: Paper) {
         { mint: '薄荷', gold: '金色', rose: '玫瑰', blue: '蓝色' }[m.color] +
         (m.question ? ' · 待问' : ''),
     )
-    let index = 0
-    for (const part of markParts(m)) {
-      const file = part.image && m.assets?.[index++]
-      const label = '第 ' + part.page + ' 页 · ' + (part.text || '框选区域')
-      if (file && assetName.test(file))
-        blocks.push('![' + label.replace(/[\[\]<>\\\r\n]/g, ' ') + '](' + media + '/' + file + ')')
-      else blocks.push(quote(label))
-    }
+    parts(markParts(m), m.assets)
     blocks.push(m.note)
   }
-  for (const pin of p.pins)
-    blocks.push('## 页边摘录 · 第 ' + pin.turn + ' 轮', quote(pin.text), pin.refs.join(' '))
+  for (const pin of p.pins) {
+    blocks.push('## 页边摘录 · 第 ' + pin.turn + ' 轮', quote(pin.text))
+    parts(
+      pin.refs.flatMap((id) => p.sources.find((s) => s.id === id) ?? []),
+      pin.assets,
+    )
+  }
   return blocks.filter(Boolean).join('\n\n') + '\n' + end
 }
 export function writeRecords(root: string, paper: Paper, mode: 'all' | 'note' | 'translation') {

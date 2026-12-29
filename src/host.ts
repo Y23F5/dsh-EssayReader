@@ -61,6 +61,14 @@ const paper = z.object({
   sources: z.array(source).default([]),
   pins: z.array(pin).default([]),
 })
+const noteImages = z
+  .array(
+    z
+      .string()
+      .min(60)
+      .max(24 * 1024 * 1024),
+  )
+  .optional()
 const patch = z.object({
   id,
   change: z.discriminatedUnion('kind', [
@@ -69,19 +77,12 @@ const patch = z.object({
     z.object({ kind: z.literal('translations'), values: z.array(translation) }),
     z.object({ kind: z.literal('thread'), session: z.string().min(1) }),
     z.object({ kind: z.literal('sources'), items: z.array(source) }),
-    z.object({ kind: z.literal('pin'), pin }),
+    z.object({ kind: z.literal('pin'), pin, images: noteImages }),
     z.object({ kind: z.literal('unpin'), id: z.uuid() }),
     z.object({
       kind: z.literal('mark'),
       value: mark,
-      images: z
-        .array(
-          z
-            .string()
-            .min(60)
-            .max(24 * 1024 * 1024),
-        )
-        .optional(),
+      images: noteImages,
     }),
     z.object({ kind: z.literal('unmark'), id: z.uuid() }),
     z.object({ kind: z.literal('position'), place }),

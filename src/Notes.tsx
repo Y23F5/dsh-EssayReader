@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import type { PDFDocumentProxy } from 'pdfjs-dist'
 import { markParts } from './document.ts'
 import { MaterialButton } from './MaterialButton.tsx'
@@ -202,6 +202,7 @@ export function MarkEditor({
 }
 
 export function Notes({
+  children,
   paper,
   doc,
   locate,
@@ -209,6 +210,7 @@ export function Notes({
   remove,
   ask,
 }: {
+  children: ReactNode
   ask: (m: Mark) => void
   paper: Paper
   doc?: PDFDocumentProxy
@@ -224,17 +226,18 @@ export function Notes({
     <>
       <div className="er-row">
         <button aria-pressed={!waiting} onClick={() => filter(false)}>
-          全部 {paper.marks.length}
+          全部 {paper.marks.length + paper.pins.length}
         </button>
         <button aria-pressed={waiting} onClick={() => filter(true)}>
           待问 {paper.marks.filter((m) => m.question).length}
         </button>
       </div>
-      {!marks.length && (
+      {!marks.length && (waiting || !paper.pins.length) && (
         <p className="er-hint">
           {waiting ? '选中原文后可以把疑问留在这里。' : '选中文字或框选图表，写备注或暂存问题。'}
         </p>
       )}
+      {!waiting && children}
       {marks.map((m) => (
         <article className="er-mark" key={m.id} data-color={m.color}>
           <Parts mark={m} doc={doc} locate={locate} />

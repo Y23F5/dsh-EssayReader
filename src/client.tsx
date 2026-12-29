@@ -4,6 +4,7 @@ import type { MainPanelId } from '@deepseek-ai/dsh-client-ui-layout/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar/client'
 import { useState, useEffect, useRef, type ReactNode } from 'react'
+import { installCanvas, Materials, PinLink } from './Canvas.tsx'
 import { installReturn, type Destination } from './return.tsx'
 import { useReading } from './reading.ts'
 import { Parallel } from './Parallel.tsx'
@@ -50,14 +51,19 @@ function Book({ size = 18 }: { size?: number }) {
     </svg>
   )
 }
+function revealPin(node: HTMLElement | null) {
+  if (node) node.scrollIntoView({ block: 'nearest' })
+}
 export function apply(ctx: Context) {
   let current = ''
   let target: Destination | undefined
-  const connect = installReturn(ctx, (to) => {
+  const open = (to: Destination) => {
     target = to
     current = to.id
     ctx.layout.selectPanel(panel)
-  })
+  }
+  const connect = installReturn(ctx, open)
+  installCanvas(ctx, open)
   ctx.effect(() => {
     const style = document.createElement('style')
     style.textContent = css + translationStyle + libraryStyle + exportStyle
@@ -280,9 +286,14 @@ function Reader({
   const [removed, undo] = useState<Mark>()
   useEffect(() => {
     if (!destination || destination.id !== paper.id) return
-    if (paper.sessions[0] !== destination.session) void edit({ kind: 'thread', session: destination.session })
-    panel('chat')
-    refs.jump(destination)
+    if (destination.kind === 'notes') panel('notes')
+    else if (destination.kind === 'region') panel('parallel')
+    else if ('session' in destination) {
+      if (paper.sessions[0] !== destination.session)
+        void edit({ kind: 'thread', session: destination.session })
+      panel('chat')
+      refs.jump(destination)
+    }
     const source = paper.sources.find((s) => s.id === destination.source)
     if (source) locate(source)
   }, [destination])
@@ -345,281 +356,299 @@ function Reader({
     edit({ kind: 'position', place: { ...paper.place, zoom: n } })
   }
   return (
-    <AnnotationContext.Provider value={{ appending: !!editor, annotate, ask: refs.add }}>
-      <header className="er-bar">
-        {navigation}
-        {title === undefined ? (
-          <button
-            className="er-title"
-            title={paper.title + ' · 点击改名'}
-            onClick={() => rename(paper.title)}
-          >
-            {paper.title}
+    <Materials ctx={ctx} paper={paper} edit={edit} pending={refs.items}>
+      <AnnotationContext.Provider value={{ appending: !!editor, annotate, ask: refs.add }}>
+        <header className="er-bar">
+          {navigation}
+          {title === undefined ? (
+            <button
+              className="er-title"
+              title={paper.title + ' · 点击改名'}
+              onClick={() => rename(paper.title)}
+            >
+              {paper.title}
+            </button>
+          ) : (
+            <input
+              className="er-title"
+              aria-label="论文标题"
+              autoFocus
+              value={title}
+              maxLength={512}
+              onChange={(e) => rename(e.target.value)}
+              onBlur={() => {
+                if (title.trim()) edit({ kind: 'title', title: title.trim() })
+                rename(undefined)
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape') rename(undefined)
+                if (e.key === 'Enter') e.currentTarget.blur()
+              }}
+            />
+          )}
+          <button title="上一页" disabled={page === 1} onClick={() => move(page - 1)}>
+            ‹
           </button>
-        ) : (
           <input
-            className="er-title"
-            aria-label="论文标题"
-            autoFocus
-            value={title}
-            maxLength={512}
-            onChange={(e) => rename(e.target.value)}
-            onBlur={() => {
-              if (title.trim()) edit({ kind: 'title', title: title.trim() })
-              rename(undefined)
-            }}
+            key={page}
+            className="er-page-input"
+            type="number"
+            min={1}
+            max={paper.pages}
+            defaultValue={page}
+            aria-label="页码"
             onKeyDown={(e) => {
-              if (e.key === 'Escape') rename(undefined)
               if (e.key === 'Enter') e.currentTarget.blur()
             }}
-          />
-        )}
-        <button title="上一页" disabled={page === 1} onClick={() => move(page - 1)}>
-          ‹
-        </button>
-        <input
-          key={page}
-          className="er-page-input"
-          type="number"
-          min={1}
-          max={paper.pages}
-          defaultValue={page}
-          aria-label="页码"
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') e.currentTarget.blur()
-          }}
-          onBlur={(e) => {
-            const v = Number(e.target.value)
-            if (Number.isInteger(v) && v !== page) move(v)
-          }}
-        />
-        <span>/ {paper.pages}</span>
-        <button title="下一页" disabled={page === paper.pages} onClick={() => move(page + 1)}>
-          ›
-        </button>
-        <select aria-label="缩放" value={zoom} onChange={(e) => changeZoom(Number(e.target.value))}>
-          <option value="0">适合宽度</option>
-          {[0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3].map((v) => (
-            <option key={v} value={v}>
-              {v * 100}%
-            </option>
-          ))}
-        </select>
-        <button
-          disabled={!doc}
-          aria-pressed={side === 'parallel'}
-          onClick={() => {
-            target(undefined)
-            panel(side === 'parallel' && !segment ? undefined : 'parallel')
-          }}
-        >
-          双语对照
-        </button>
-        <button
-          aria-pressed={crop}
-          disabled={!doc}
-          title="框选公式、插图或扫描内容，添加批注或提问"
-          onClick={() => {
-            clear()
-            frame(!crop)
-          }}
-        >
-          {crop ? '取消框选' : '框选'}
-        </button>
-        <button aria-pressed={side === 'notes'} onClick={() => panel(side === 'notes' ? undefined : 'notes')}>
-          批注 {paper.marks.length + paper.pins.length || ''}
-        </button>
-        <button aria-pressed={side === 'chat'} onClick={() => panel(side === 'chat' ? undefined : 'chat')}>
-          问 AI
-        </button>
-        {doc && <Export doc={doc} paper={paper} />}
-      </header>
-      {clipError && (
-        <div className="er-error" role="alert">
-          {clipError}
-          <button onClick={() => showClipError('')}>关闭</button>
-        </div>
-      )}
-      {editor && side !== 'notes' && (
-        <div className="er-collecting" role="status">
-          <span>正在编辑批注 · {markParts(editor).length} 项</span>
-          <span>选中文字或图表，加入当前批注</span>
-          <button type="button" onClick={() => note(editor)}>
-            返回批注 ↗
-          </button>
-        </div>
-      )}
-      <div className="er-body">
-        <Pages
-          reading={reading}
-          onLoad={load}
-          capture={
-            crop
-              ? (a, x, y) => {
-                  frame(false)
-                  pick({ items: [a], x, y })
-                }
-              : undefined
-          }
-          select={(items, x, y) => pick(items.length ? { items, x, y } : undefined)}
-          edit={(m) => note(editor ?? m)}
-          paper={paper}
-          jump={jump}
-          onPage={turn}
-          zoom={zoom}
-          savePlace={(place) => edit({ kind: 'position', place })}
-        />
-        {picked && (
-          <div
-            className="er-tools"
-            style={{
-              left: 'clamp(min(50%, 194px),' + picked.x + 'px,max(50%, 100% - 194px))',
-              top: 'clamp(0px, ' + picked.y + 'px, 100% - 80px)',
+            onBlur={(e) => {
+              const v = Number(e.target.value)
+              if (Number.isInteger(v) && v !== page) move(v)
             }}
-            onMouseDown={(e) => e.preventDefault()}
+          />
+          <span>/ {paper.pages}</span>
+          <button title="下一页" disabled={page === paper.pages} onClick={() => move(page + 1)}>
+            ›
+          </button>
+          <select aria-label="缩放" value={zoom} onChange={(e) => changeZoom(Number(e.target.value))}>
+            <option value="0">适合宽度</option>
+            {[0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3].map((v) => (
+              <option key={v} value={v}>
+                {v * 100}%
+              </option>
+            ))}
+          </select>
+          <button
+            disabled={!doc}
+            aria-pressed={side === 'parallel'}
+            onClick={() => {
+              target(undefined)
+              panel(side === 'parallel' && !segment ? undefined : 'parallel')
+            }}
           >
-            <MaterialActions items={picked.items} />
-            {!picked.items[0]?.image && (
-              <>
-                <button
-                  onClick={() => {
-                    target(picked.items)
-                    panel('parallel')
-                    clear()
-                  }}
-                >
-                  翻译
-                </button>
-                <button
-                  onClick={() => {
-                    const [first, ...extra] = picked.items
-                    void saveMark({ ...mark(first!), extra }).then(clear, () => {})
-                  }}
-                >
-                  划线
-                </button>
-              </>
-            )}
-            <button aria-label="取消选择" onClick={clear}>
-              ×
+            双语对照
+          </button>
+          <button
+            aria-pressed={crop}
+            disabled={!doc}
+            title="框选公式、插图或扫描内容，添加批注或提问"
+            onClick={() => {
+              clear()
+              frame(!crop)
+            }}
+          >
+            {crop ? '取消框选' : '框选'}
+          </button>
+          <button
+            aria-pressed={side === 'notes'}
+            onClick={() => panel(side === 'notes' ? undefined : 'notes')}
+          >
+            批注 {paper.marks.length + paper.pins.length || ''}
+          </button>
+          <button aria-pressed={side === 'chat'} onClick={() => panel(side === 'chat' ? undefined : 'chat')}>
+            问 AI
+          </button>
+          {doc && <Export doc={doc} paper={paper} />}
+        </header>
+        {clipError && (
+          <div className="er-error" role="alert">
+            {clipError}
+            <button onClick={() => showClipError('')}>关闭</button>
+          </div>
+        )}
+        {editor && side !== 'notes' && (
+          <div className="er-collecting" role="status">
+            <span>正在编辑批注 · {markParts(editor).length} 项</span>
+            <span>选中文字或图表，加入当前批注</span>
+            <button type="button" onClick={() => note(editor)}>
+              返回批注 ↗
             </button>
           </div>
         )}
-        {side === 'parallel' && doc && (
-          <Parallel
-            ctx={ctx}
+        <div className="er-body">
+          <Pages
             reading={reading}
-            markSentence={(a) => saveMark(mark(a))}
-            openMark={(m) => note(editor ?? m)}
+            onLoad={load}
+            capture={
+              crop
+                ? (a, x, y) => {
+                    frame(false)
+                    pick({ items: [a], x, y })
+                  }
+                : undefined
+            }
+            select={(items, x, y) => pick(items.length ? { items, x, y } : undefined)}
+            edit={(m) => note(editor ?? m)}
             paper={paper}
-            page={reading.displayPage}
-            doc={doc}
-            locate={locate}
-            ask={refs.add}
-            edit={edit}
-            selected={segment}
-            whole={() => {
-              target(undefined)
-              reading.clear()
-            }}
+            jump={jump}
+            onPage={turn}
+            zoom={zoom}
+            savePlace={(place) => edit({ kind: 'position', place })}
           />
-        )}
-        <Discussion
-          page={page}
-          doc={doc}
-          ctx={ctx}
-          paper={paper}
-          refs={refs}
-          edit={edit}
-          locate={locate}
-          side={side}
-          panel={panel}
-        />
-        {side === 'notes' && (
-          <aside className="er-aside">
-            {editor && (
-              <MarkEditor
-                key={editor.id}
-                mark={editor}
-                doc={doc}
-                locate={locate}
-                change={editing}
-                collect={() => {
-                  clear()
-                  reading.clear()
-                  target(undefined)
-                  panel('parallel')
-                }}
-                close={() => editing(undefined)}
-                onSave={async (value) => {
-                  await saveMark(value)
-                  editing((old) => (old?.id === value.id ? undefined : old))
-                }}
-              />
-            )}
-            {removed && (
-              <div className="er-row">
-                已移除批注
-                <button
-                  onClick={() => {
-                    void saveMark(removed).then(
-                      () => undo(undefined),
+          {picked && (
+            <div
+              className="er-tools"
+              style={{
+                left: 'clamp(min(50%, 194px),' + picked.x + 'px,max(50%, 100% - 194px))',
+                top: 'clamp(0px, ' + picked.y + 'px, 100% - 80px)',
+              }}
+              onMouseDown={(e) => e.preventDefault()}
+            >
+              <MaterialActions items={picked.items} />
+              {!picked.items[0]?.image && (
+                <>
+                  <button
+                    onClick={() => {
+                      target(picked.items)
+                      panel('parallel')
+                      clear()
+                    }}
+                  >
+                    翻译
+                  </button>
+                  <button
+                    onClick={() => {
+                      const [first, ...extra] = picked.items
+                      void saveMark({ ...mark(first!), extra }).then(clear, () => {})
+                    }}
+                  >
+                    划线
+                  </button>
+                </>
+              )}
+              <button aria-label="取消选择" onClick={clear}>
+                ×
+              </button>
+            </div>
+          )}
+          {side === 'parallel' && doc && (
+            <Parallel
+              ctx={ctx}
+              reading={reading}
+              markSentence={(a) => saveMark(mark(a))}
+              openMark={(m) => note(editor ?? m)}
+              paper={paper}
+              page={reading.displayPage}
+              doc={doc}
+              locate={locate}
+              ask={refs.add}
+              edit={edit}
+              selected={segment}
+              whole={() => {
+                target(undefined)
+                reading.clear()
+              }}
+            />
+          )}
+          <Discussion
+            page={page}
+            doc={doc}
+            ctx={ctx}
+            paper={paper}
+            refs={refs}
+            edit={edit}
+            locate={locate}
+            side={side}
+            panel={panel}
+          />
+          {side === 'notes' && (
+            <aside className="er-aside">
+              {editor && (
+                <MarkEditor
+                  key={editor.id}
+                  mark={editor}
+                  doc={doc}
+                  locate={locate}
+                  change={editing}
+                  collect={() => {
+                    clear()
+                    reading.clear()
+                    target(undefined)
+                    panel('parallel')
+                  }}
+                  close={() => editing(undefined)}
+                  onSave={async (value) => {
+                    await saveMark(value)
+                    editing((old) => (old?.id === value.id ? undefined : old))
+                  }}
+                />
+              )}
+              {removed && (
+                <div className="er-row">
+                  已移除批注
+                  <button
+                    onClick={() => {
+                      void saveMark(removed).then(
+                        () => undo(undefined),
+                        () => {},
+                      )
+                    }}
+                  >
+                    撤销
+                  </button>
+                </div>
+              )}
+              {!editor && (
+                <Notes
+                  doc={doc}
+                  ask={(m) => refs.add(markParts(m), m)}
+                  paper={paper}
+                  locate={locate}
+                  edit={note}
+                  remove={(m) => {
+                    void edit({ kind: 'unmark', id: m.id }).then(
+                      () => undo(m),
                       () => {},
                     )
                   }}
                 >
-                  撤销
-                </button>
-              </div>
-            )}
-            {!editor && (
-              <Notes
-                doc={doc}
-                ask={(m) => refs.add(markParts(m), m)}
-                paper={paper}
-                locate={locate}
-                edit={note}
-                remove={(m) => {
-                  void edit({ kind: 'unmark', id: m.id }).then(
-                    () => undo(m),
-                    () => {},
-                  )
-                }}
-              />
-            )}
-            {!editor &&
-              paper.pins.map((pin) => (
-                <article key={pin.id} className="er-mark" data-color="blue">
-                  <button
-                    className="er-locate"
-                    onClick={() => {
-                      edit({ kind: 'thread', session: pin.session })
-                      refs.jump({ session: pin.session, turn: pin.turn })
-                      panel('chat')
-                    }}
-                  >
-                    进入第 {pin.turn} 轮问答 ↗
-                  </button>
-                  <p>{pin.text}</p>
-                  <div className="er-row">
-                    {pin.refs.map((id) => (
-                      <button
-                        key={id}
-                        onClick={() => {
+                  {[...paper.pins].reverse().map((pin) => (
+                    <article
+                      key={pin.id}
+                      className="er-mark er-pin"
+                      data-color="blue"
+                      ref={
+                        destination?.kind === 'notes' && destination.pin === pin.id ? revealPin : undefined
+                      }
+                    >
+                      <div className="er-row">
+                        <button
+                          className="er-locate"
+                          onClick={() => {
+                            edit({ kind: 'thread', session: pin.session })
+                            refs.jump({ session: pin.session, turn: pin.turn })
+                            panel('chat')
+                          }}
+                        >
+                          进入第 {pin.turn} 轮问答 ↗
+                        </button>
+                        <PinLink ctx={ctx} session={pin.session} turn={pin.turn} />
+                      </div>
+                      <p>{pin.text}</p>
+                      <div className="er-row">
+                        {pin.refs.map((id) => {
                           const source = paper.sources.find((s) => s.id === id)
-                          if (source) locate(source)
-                        }}
-                      >
-                        [{id}]
-                      </button>
-                    ))}
-                    <button onClick={() => edit({ kind: 'unpin', id: pin.id })}>移出页边</button>
-                  </div>
-                </article>
-              ))}
-          </aside>
-        )}
-      </div>
-    </AnnotationContext.Provider>
+                          if (!source) return null
+                          return (
+                            <button
+                              className="er-pin-link"
+                              key={id}
+                              title={source.text}
+                              onClick={() => locate(source)}
+                            >
+                              第 {source.page} 页 · {source.image ? source.text : source.text.slice(0, 24)} ↗
+                            </button>
+                          )
+                        })}
+                        <button onClick={() => edit({ kind: 'unpin', id: pin.id })}>移出页边</button>
+                      </div>
+                    </article>
+                  ))}
+                </Notes>
+              )}
+            </aside>
+          )}
+        </div>
+      </AnnotationContext.Provider>
+    </Materials>
   )
 }

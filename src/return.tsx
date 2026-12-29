@@ -7,7 +7,10 @@ import { type Paper } from './document.ts'
 import { readQuestion } from './dsh/turns.ts'
 import { links } from './pdf.ts'
 
-export type Destination = { id: string; session: string; turn: number; source?: string }
+export type Destination = { id: string; source?: string } & (
+  | { kind?: 'chat'; session: string; turn: number }
+  | { kind: 'region' | 'notes'; pin?: string }
+)
 type Link = { id: string; title: string }
 export function installReturn(ctx: Context, open: (dest: Destination) => void) {
   const sessions = new Map<string, Link>()

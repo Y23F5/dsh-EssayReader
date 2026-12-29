@@ -31,6 +31,74 @@
   border-radius: 8px;
   padding: 5px 8px;
 }
+.er-choose-board {
+  margin: auto;
+  padding: 0;
+  width: min(430px, 92vw);
+  background: var(--er-bg);
+  color: var(--er-fg);
+  font: inherit;
+  border: 1px solid var(--er-border);
+  border-radius: 16px;
+  box-shadow: 0 16px 55px #0002;
+}
+.er-choose-board::backdrop {
+  background: #0004;
+}
+.er-choose-board section {
+  padding: 18px;
+  display: grid;
+  gap: 8px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.er-choose-board header,
+.er-choose-board button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.er-choose-board header {
+  font-size: 16px;
+}
+.er-choose-board p {
+  margin: 0 0 6px;
+  overflow: auto;
+  max-height: 5em;
+}
+.er-choose-board small,
+.er-choose-board p {
+  font-size: 13px;
+  color: var(--er-muted);
+}
+.er-choose-board section > button {
+  color: var(--er-accent);
+  padding: 8px;
+}
+.er-choose-board section > div {
+  overflow: auto;
+  max-height: min(45vh, 380px);
+  border-top: 1px solid var(--er-border);
+  padding-top: 6px;
+}
+.er-choose-board div button {
+  width: 100%;
+  padding: 9px;
+  text-align: left;
+}
+.er-choose-board span,
+.er-choose-board small {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.er-choose-board small {
+  max-width: 48%;
+  flex-shrink: 0;
+}
+.er-choose-board [role='alert'] {
+  color: var(--dsw-alias-state-danger-primary, #df675b);
+}
 .er-root option {
   background: var(--er-bg);
   color: var(--er-fg);
@@ -241,6 +309,11 @@
 .er-hint {
   color: var(--er-muted);
   padding: 12px;
+}
+.er-pin .er-row .er-pin-link {
+  color: var(--er-accent);
+  text-align: left;
+  overflow-wrap: anywhere;
 }
 .er-mark,
 .er-editor {

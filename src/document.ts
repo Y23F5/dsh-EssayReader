@@ -16,7 +16,14 @@ export function markParts(mark: Mark): Anchor[] {
   )
 }
 export type Source = Anchor & { id: string }
-export type Pin = { id: string; session: string; turn: number; text: string; refs: string[] }
+export type Pin = {
+  id: string
+  session: string
+  turn: number
+  text: string
+  refs: string[]
+  assets?: string[]
+}
 export type Translation = { key: string; source: Anchor; model: string; text: string; personal?: string }
 export type Clip = { page: number; key: string; box: Box }
 export type Paper = {
@@ -39,7 +46,7 @@ export type Change =
   | { kind: 'translations'; values: Translation[] }
   | { kind: 'thread'; session: string }
   | { kind: 'sources'; items: Source[] }
-  | { kind: 'pin'; pin: Pin }
+  | { kind: 'pin'; pin: Pin; images?: string[] }
   | { kind: 'unpin'; id: string }
   | { kind: 'mark'; value: Mark; images?: string[] }
   | { kind: 'unmark'; id: string }

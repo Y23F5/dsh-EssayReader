@@ -204,7 +204,7 @@ export class LibraryStore {
       pathMap.get(p.version)!.push(p)
     }
     const versions = this.all(
-      "SELECT id,work,meta,json_extract(body,'$.place.page') AS page,json_array_length(body,'$.marks') AS marks,json_array_length(body,'$.translations') AS translated,json_array_length(body,'$.sessions') AS sessions FROM versions ORDER BY rowid",
+      "SELECT id,work,meta,json_extract(body,'$.place.page') AS page,json_array_length(body,'$.marks') + coalesce(json_array_length(body,'$.pins'),0) AS marks,json_array_length(body,'$.translations') AS translated,json_array_length(body,'$.sessions') AS sessions FROM versions ORDER BY rowid",
     )
     for (const v of versions) {
       const meta: Metadata = JSON.parse(v.meta)
@@ -264,6 +264,15 @@ export class LibraryStore {
         })
       )
         throw Error('引文已更新，请重新打开论文')
+      if (change.kind === 'pin' && change.images) {
+        const sources = change.pin.refs.map((ref) => p.sources.find((s) => s.id === ref))
+        if (sources.some((s) => !s) || sources.filter((s) => s?.image).length !== change.images.length)
+          throw Error('摘录和原文位置已变化，请重新选择材料')
+        if (change.images.length) {
+          const assets = saveMarkImages(this.root, id, change.images)
+          change = { ...change, pin: { ...change.pin, assets } }
+        }
+      }
       if (change.kind === 'mark') {
         const parts = markParts(change.value)
         if (parts.some((s) => s.page < 1 || s.page > p.pages)) throw Error('批注页码超出范围')
@@ -292,7 +301,7 @@ export class LibraryStore {
       else if (['mark', 'unmark', 'pin', 'unpin', 'asked'].includes(change.kind)) this.dirty(id, 'note')
       return {
         page: next.place.page,
-        marks: next.marks.length,
+        marks: next.marks.length + next.pins.length,
         translated: next.translations.length,
         sessions: next.sessions.length,
       }
