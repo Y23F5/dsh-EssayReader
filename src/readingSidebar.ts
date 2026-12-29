@@ -21,14 +21,18 @@ export function readingSidebar(layout: ILayout) {
     if (!frame) return
     stopWaiting()
     const collapsed = () => frame.hasAttribute('data-sidebar-collapsed')
+    // DailyDesk can suppress the workspace column without changing DSH's
+    // saved width. Keep the document tree available on hover in quiet mode.
+    const floating = () => frame.hasAttribute('data-dd-quiet') || !collapsed()
     const isWide = () => frame.getBoundingClientRect().width >= wide
     const observe = new MutationObserver(() => {
       if (isWide() && !collapsed()) restore = false
-      report(!collapsed())
+      report(floating())
     })
-    observe.observe(frame, { attributes: true, attributeFilter: ['data-sidebar-collapsed'] })
-    report(!collapsed())
+    observe.observe(frame, { attributes: true, attributeFilter: ['data-sidebar-collapsed', 'data-dd-quiet'] })
+    report(floating())
     job = requestAnimationFrame(() => {
+      if (document.documentElement.hasAttribute('data-dd-managed')) return
       if (!isWide() || collapsed() || frame.hasAttribute('data-dragging')) return
       restore = false
       if (parseFloat(frame.style.gridTemplateColumns) !== defaultWidth) return

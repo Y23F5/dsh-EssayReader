@@ -1,6 +1,6 @@
 {
   "name": "dsh-essay-reader",
-  "version": "0.4.4",
+  "version": "0.4.5",
   "private": true,
   "displayName": "论文阅读",
   "description": "在 DeepSeek Harness 中逐句对照论文原文和中文译文，同步高亮、批注和提问",
