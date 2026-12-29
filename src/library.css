@@ -202,6 +202,8 @@
   overscroll-behavior: contain;
 }
 .erl-content {
+  width: 100%;
+  box-sizing: border-box;
   max-width: 980px;
   margin-inline: auto;
   padding: clamp(18px, 3.5cqw, 42px) clamp(18px, 4cqw, 52px) 48px;
@@ -271,12 +273,6 @@
   border-radius: 12px;
   font-size: 18px;
   font-weight: 600;
-}
-.erl-home .erl-back {
-  max-width: 100%;
-  color: var(--er-muted);
-  margin-bottom: 13px;
-  padding-left: 0;
 }
 .erl-work > p {
   margin-top: 8px;

@@ -446,7 +446,11 @@ function WorkInfo({
         <>
           <section>
             <div className="erl-line erl-version-head">
-              <h2 className="erl-grow">版本与来源</h2>
+              {section === 'info' ? (
+                <h2 className="erl-grow">版本与来源</h2>
+              ) : (
+                <span className="erl-grow">{work.versions.length} 个版本</span>
+              )}
               {catalog.works.length > 1 && (
                 <button className="erl-border" onClick={() => show({ kind: 'chooseVersion' })}>
                   合并其他论文为版本
@@ -567,6 +571,7 @@ function DeleteInfo({
   )
 }
 
+const byTitle = new Intl.Collator('zh-CN', { numeric: true, sensitivity: 'base' })
 const unfiled: Shelf = { id: '', name: '未归类', folders: [] }
 const titles = {
   info: '论文详情',
@@ -595,6 +600,7 @@ export function LibraryHome({ catalog, setCatalog, openPaper, reader, current, b
   const [error, fail] = useState('')
   const [progress, progressText] = useState('')
   const [notice, notify] = useState(catalog.root ? (catalog.message ?? '') : '')
+  const reading = !!reader
   const [dragging, drag] = useState(false)
   const [dragId, setDragId] = useState('')
   const [dropId, setDropId] = useState('')
@@ -650,12 +656,15 @@ export function LibraryHome({ catalog, setCatalog, openPaper, reader, current, b
   const work = catalog.works.find((w) => w.id === selected)
   const target = menu && catalog.works.find((w) => w.id === menu.work)
   useEffect(() => {
-    if (!reader || !notice) return
+    if (!reading || !notice) return
     const timer = setTimeout(() => notify(''), 2300)
     return () => clearTimeout(timer)
-  }, [notice, reader])
+  }, [notice, reading])
   const term = query.trim().toLowerCase()
-  const sorted = useMemo(() => [...catalog.works].sort((a, b) => b.touched - a.touched), [catalog.works])
+  const sorted = useMemo(
+    () => [...catalog.works].sort((a, b) => byTitle.compare(a.title, b.title) || a.id.localeCompare(b.id)),
+    [catalog.works],
+  )
   const groups = useMemo(() => {
     const map = new Map<string, Work[]>()
     for (const w of sorted) {
@@ -667,7 +676,10 @@ export function LibraryHome({ catalog, setCatalog, openPaper, reader, current, b
     }
     return map
   }, [sorted, term])
-  const rows = groups.get(shelf.id) ?? []
+  const rows = useMemo(
+    () => [...(groups.get(shelf.id) ?? [])].sort((a, b) => b.touched - a.touched),
+    [groups, shelf.id],
+  )
   const busy = !!progress || opening
   function show(m?: Dialog) {
     if (m) rail.close()
@@ -682,6 +694,7 @@ export function LibraryHome({ catalog, setCatalog, openPaper, reader, current, b
     expand((prev) => new Set(prev).add(library))
   }
   function read(id: string) {
+    notify('')
     show()
     rail.close()
     setNav(false)
@@ -693,9 +706,13 @@ export function LibraryHome({ catalog, setCatalog, openPaper, reader, current, b
     if (activeVersion(w)?.available) read(w.current)
     else show({ kind: 'info' })
   }
+  function closeMenu() {
+    setMenu(undefined)
+    if (rail.sidebar.current && !rail.sidebar.current.matches(':hover')) rail.close()
+  }
   function choose(action: PaperAction) {
     if (!target || !menu) return
-    setMenu(undefined)
+    closeMenu()
     if (action === 'copy' || action === 'reveal') {
       void run('正在定位 PDF…', async () => {
         const { path } = await locateFile(target.current, action === 'reveal')
@@ -756,7 +773,11 @@ export function LibraryHome({ catalog, setCatalog, openPaper, reader, current, b
         search('')
         go(a.library)
       } else if (a.kind === 'version') {
-        if (work?.versions.some((v) => v.id === current)) read(a.version)
+        if (
+          work?.versions.some((v) => v.id === current) &&
+          work.versions.find((v) => v.id === a.version)?.available
+        )
+          read(a.version)
         else show({ kind: 'info' })
         return
       } else if (a.kind === 'membership') {
@@ -911,7 +932,7 @@ export function LibraryHome({ catalog, setCatalog, openPaper, reader, current, b
                 <button
                   className="erl-icon"
                   title={rail.fixed ? '取消固定' : '固定文献库'}
-                  aria-label={rail.fixed ? '取消固定' : '固定文献库'}
+                  aria-label={rail.fixed ? '取消固定文献库' : '固定文献库'}
                   aria-pressed={rail.fixed}
                   onClick={rail.pin}
                 >
@@ -1149,9 +1170,7 @@ export function LibraryHome({ catalog, setCatalog, openPaper, reader, current, b
         )}
       </div>
       <div className="erl-home erl-overlays">
-        {menu && target && (
-          <PaperMenu target={menu} work={target} close={() => setMenu(undefined)} choose={choose} />
-        )}
+        {menu && target && <PaperMenu target={menu} work={target} close={closeMenu} choose={choose} />}
         {dragging && <div className="erl-drop">引用到「{shelf.name}」</div>}
         {dialog && (
           <Modal

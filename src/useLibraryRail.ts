@@ -51,22 +51,21 @@ export function useLibraryRail(catalog: Catalog, reading: boolean, blocked: bool
   }, [catalog.root])
   useEffect(() => {
     if (!catalog.root) return
-    const id = window.setTimeout(
-      () => {
-        try {
-          localStorage.setItem(key, JSON.stringify({ library: lib, expanded: [...expanded], pinned, width }))
-        } catch {}
-      },
-      resizing ? 150 : 0,
-    )
-    return () => clearTimeout(id)
+    if (resizing) return
+    try {
+      localStorage.setItem(key, JSON.stringify({ library: lib, expanded: [...expanded], pinned, width }))
+    } catch {}
   }, [key, lib, expanded, pinned, width, resizing])
   useEffect(() => {
     close()
     return clear
   }, [reading, fixed])
   useEffect(() => {
-    if (!reading || fixed || blocked || !visible) return
+    if (!reading || fixed || !visible) return
+    if (blocked) {
+      clear()
+      return
+    }
     function dismiss(e: PointerEvent) {
       if (
         e.target instanceof Node &&
@@ -82,13 +81,21 @@ export function useLibraryRail(catalog: Catalog, reading: boolean, blocked: bool
         button.current?.focus()
       }
     }
+    if (
+      mode === 'hover' &&
+      !resizing &&
+      !sidebar.current?.matches(':hover') &&
+      !button.current?.matches(':hover')
+    )
+      leave()
     document.addEventListener('pointerdown', dismiss, true)
     document.addEventListener('keydown', escape)
     return () => {
+      clear()
       document.removeEventListener('pointerdown', dismiss, true)
       document.removeEventListener('keydown', escape)
     }
-  }, [reading, fixed, blocked, visible])
+  }, [reading, fixed, blocked, visible, mode, resizing])
   function leave() {
     clear()
     if (mode === 'hover' && !blocked && !resizing) timer.current = window.setTimeout(close, 230)
