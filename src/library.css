@@ -1,8 +1,15 @@
+.erl-workspace,
 .erl-home {
   --erl-soft: color-mix(in srgb, var(--er-fg) 3%, var(--er-bg));
   --erl-accent: color-mix(in srgb, var(--er-accent) 83%, var(--er-fg));
   --erl-wash: color-mix(in srgb, var(--er-accent) 10%, transparent);
   --erl-red: color-mix(in srgb, #e4353e 76%, var(--er-fg));
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+}
+.erl-home {
   font-size: 13px;
   overflow-wrap: anywhere;
   min-height: 0;
@@ -119,7 +126,8 @@
 .erl-body nav {
   display: flex;
   flex-direction: column;
-  width: clamp(220px, 26%, 320px);
+  width: 100%;
+  height: 100%;
   flex: none;
   min-height: 0;
   border-right: 1px solid var(--er-border);
@@ -430,13 +438,15 @@
   .erl-home button.erl-mobile {
     display: flex;
   }
-  .erl-body[data-nav='false'] nav,
+  .erl-workspace[data-reading='false'] .erl-body[data-nav='false'] .erl-rail,
   .erl-body[data-nav='true'] main {
     display: none;
   }
-  .erl-body nav {
-    width: 100%;
-    border-right: 0;
+  .erl-workspace[data-reading='false'] .erl-rail {
+    width: 100% !important;
+  }
+  .erl-workspace[data-reading='false'] .erl-grip {
+    display: none;
   }
   .erl-home .erl-dir {
     max-width: 45%;
@@ -501,4 +511,155 @@
 }
 .erl-versions small {
   display: block;
+}
+
+.erl-workspace {
+  position: relative;
+}
+.erl-home:is(.erl-header, .erl-notice, .erl-rail) {
+  flex: none;
+}
+.erl-overlays {
+  display: contents;
+}
+.erl-body {
+  position: relative;
+}
+.erl-reader {
+  display: flex;
+  min-height: 0;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  container-type: inline-size;
+}
+.erl-trigger {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.erl-rail {
+  position: relative;
+  max-width: 100%;
+  z-index: 4;
+}
+.erl-rail[data-float='true'] {
+  position: absolute;
+  inset: 51px auto 8px 7px;
+  background: var(--er-bg);
+  border: 1px solid var(--er-border);
+  border-radius: 13px;
+  box-shadow:
+    0 16px 46px #0002,
+    0 3px 10px #0001;
+  transition:
+    transform 0.17s ease-out,
+    opacity 0.15s ease-out,
+    visibility 0s;
+  max-width: calc(100% - 14px);
+}
+.erl-rail[data-float='true'] nav {
+  border: none;
+  border-radius: inherit;
+  overflow: hidden;
+}
+.erl-rail[data-visible='false'] {
+  opacity: 0;
+  visibility: hidden;
+  transform: translateX(-12px);
+  pointer-events: none;
+  transition-delay: 0s, 0s, 0.17s;
+}
+.erl-home .erl-browse {
+  justify-content: flex-start;
+  color: var(--er-muted);
+  margin: 7px 12px;
+  padding: 9px;
+}
+.erl-grip {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  right: -4px;
+  width: 8px;
+  cursor: ew-resize;
+  touch-action: none;
+  z-index: 1;
+}
+.erl-grip:is(:hover, :focus-visible, :active)::before {
+  content: '';
+  position: absolute;
+  inset: 6px 3px;
+  border-radius: 2px;
+  background: var(--erl-accent);
+}
+.erl-paper-line {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  position: relative;
+  border-radius: 7px;
+}
+.erl-home .erl-branch button.erl-grow {
+  min-width: 0;
+  justify-content: flex-start;
+  padding-right: 2px;
+}
+.erl-home .erl-paper-line button.erl-more {
+  width: 24px;
+  min-height: 26px;
+  font-weight: 650;
+  opacity: 0;
+  letter-spacing: 1px;
+}
+.erl-paper-line:is(:hover, :focus-within) {
+  background: var(--er-hover);
+}
+.erl-home .erl-paper-line:is(:hover, :focus-within) button.erl-more {
+  opacity: 1;
+}
+.erl-home .erl-paper-line:has([aria-current]) {
+  background: var(--erl-wash);
+}
+.erl-home .erl-branch button[aria-current] {
+  background: transparent;
+}
+.erl-home .erl-paper-line button.erl-item {
+  border: 0;
+}
+.erl-content .erl-paper-line {
+  border-bottom: 1px solid var(--er-border);
+}
+.erl-toast {
+  position: absolute;
+  z-index: 7;
+  bottom: 18px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: var(--er-bg);
+  border: 1px solid var(--er-border);
+  overflow: hidden;
+  border-radius: 12px;
+  box-shadow: 0 6px 26px #0002;
+}
+.erl-modal:has(.erl-work) {
+  width: min(700px, calc(100vw - 48px));
+  padding: 22px 28px;
+  max-height: min(85vh, 880px);
+}
+.erl-modal .erl-work h1 {
+  font-size: 21px;
+}
+.erl-modal:has(.erl-work) header {
+  margin-bottom: 19px;
+}
+@media (hover: none) {
+  .erl-home .erl-paper-line button.erl-more {
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .erl-rail[data-float='true'] {
+    transition: none;
+  }
 }

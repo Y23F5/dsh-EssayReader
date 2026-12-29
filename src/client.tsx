@@ -3,7 +3,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { MainPanelId } from '@deepseek-ai/dsh-client-ui-layout/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar/client'
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect, useRef, type ReactNode } from 'react'
 import { installReturn, type Destination } from './return.tsx'
 import { useReading } from './reading.ts'
 import { Parallel } from './Parallel.tsx'
@@ -106,8 +106,23 @@ function Library({
   const [opening, wait] = useState(false)
   const queue = useRef(Promise.resolve())
   const prior = useRef('')
-  function updateCatalog(next: Catalog) {
+  const records = useRef(new Set<string>())
+  function indexCatalog(next: Catalog) {
+    records.current = new Set(next.works.flatMap((w) => w.versions.map((v) => v.id)))
     setCatalog(next)
+  }
+  function back() {
+    remember('')
+    setPaper(undefined)
+  }
+  function updateCatalog(next: Catalog) {
+    indexCatalog(next)
+    if (paper) {
+      const work = next.works.find((w) => w.versions.some((v) => v.id === paper.id))
+      if (!work) back()
+      else if (work.title !== paper.title)
+        setPaper((old) => (old?.id === paper.id ? { ...old, title: work.title } : old))
+    }
     void connect.refresh().catch((e) => report(String(e)))
   }
   useEffect(() => {
@@ -115,7 +130,7 @@ function Library({
     async function restore() {
       const index = await act({ kind: 'status' })
       if (!active) return
-      setCatalog(index)
+      indexCatalog(index)
       if (initial && index.works.some((w) => w.versions.some((v) => v.id === initial)))
         await openPaper(initial, () => active)
       else if (initial) remember('')
@@ -144,6 +159,7 @@ function Library({
     prior.current = paper?.id ?? ''
   }, [paper?.id])
   async function openPaper(id: string, active = () => true) {
+    if (opening || paper?.id === id) return
     wait(true)
     report('')
     try {
@@ -151,7 +167,7 @@ function Library({
       const next = await act({ kind: 'version', version: id })
       const doc = await getPaper(id)
       if (active()) {
-        setCatalog(next)
+        indexCatalog(next)
         setPaper(doc)
         remember(id)
       }
@@ -165,11 +181,42 @@ function Library({
     if (!paper) return Promise.resolve()
     const { id } = paper
     const result = queue.current.then(async () => {
+      if (!records.current.has(id)) return
       await save(id, change)
       if (change.kind === 'thread') connect(change.session, paper)
       if (change.kind === 'title')
         paper.sessions.forEach((session) => connect(session, { ...paper, title: change.title }))
+      const next = update(paper, change)
       setPaper((old) => (old?.id === id ? { ...update(old, change), touched: Date.now() } : old))
+      setCatalog(
+        (index) =>
+          index && {
+            ...index,
+            works: index.works.map((w) => {
+              if (!w.versions.some((v) => v.id === id)) return w
+              return {
+                ...w,
+                title: change.kind === 'title' ? change.title : w.title,
+                versions: w.versions.map((v) => {
+                  if (v.id !== id) return v
+                  switch (change.kind) {
+                    case 'position':
+                      return { ...v, page: change.place.page }
+                    case 'thread':
+                      return { ...v, sessions: next.sessions.length }
+                    case 'mark':
+                    case 'unmark':
+                      return { ...v, marks: next.marks.length }
+                    case 'translations':
+                      return { ...v, translated: next.translations.length }
+                    default:
+                      return v
+                  }
+                }),
+              }
+            }),
+          },
+      )
     })
     queue.current = result.catch((e) => report(String(e)))
     return result
@@ -183,26 +230,28 @@ function Library({
         </div>
       )}
       {catalog && (
-        <div style={{ display: paper ? 'none' : 'contents' }} inert={opening || !!paper}>
-          <LibraryHome
-            key={catalog.root}
-            catalog={catalog}
-            setCatalog={updateCatalog}
-            openPaper={(id) => void openPaper(id)}
-          />
-        </div>
-      )}
-      {paper && (
-        <Reader
-          ctx={ctx}
-          key={paper.id}
-          destination={destination}
-          paper={paper}
-          edit={edit}
-          back={() => {
-            remember('')
-            setPaper(undefined)
-          }}
+        <LibraryHome
+          key={catalog.root}
+          catalog={catalog}
+          setCatalog={updateCatalog}
+          opening={opening}
+          openPaper={(id) => void openPaper(id)}
+          current={paper?.id}
+          back={back}
+          reader={
+            paper
+              ? (navigation) => (
+                  <Reader
+                    ctx={ctx}
+                    key={paper.id}
+                    destination={destination}
+                    paper={paper}
+                    edit={edit}
+                    navigation={navigation}
+                  />
+                )
+              : undefined
+          }
         />
       )}
     </section>
@@ -212,7 +261,7 @@ function Library({
 function Reader({
   paper,
   edit,
-  back,
+  navigation,
   ctx,
   destination,
 }: {
@@ -220,7 +269,7 @@ function Reader({
   ctx: Context
   paper: Paper
   edit: Edit
-  back: () => void
+  navigation: ReactNode
 }) {
   const [doc, load] = useState<PDFDocumentProxy>()
   const [crop, frame] = useState(false)
@@ -277,7 +326,7 @@ function Reader({
   return (
     <>
       <header className="er-bar">
-        <button onClick={back}>‹ 文献库</button>
+        {navigation}
         {title === undefined ? (
           <button
             className="er-title"

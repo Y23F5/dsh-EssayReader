@@ -1,11 +1,21 @@
+import { useLibraryRail } from './useLibraryRail.ts'
 import { useState, useMemo, useRef, useEffect } from 'react'
 import type { ReactNode } from 'react'
 import { act, confirmDelete, permanentDelete, pathFor, pickDirectory } from './libraryApi.ts'
 import type { Action, Catalog, Work, Version, Receipt } from './libraryApi.ts'
 
 type Shelf = Catalog['libraries'][number]
-type Props = { catalog: Catalog; setCatalog: (value: Catalog) => void; openPaper: (version: string) => void }
+type Props = {
+  reader?: (navigation: ReactNode) => ReactNode
+  current?: string
+  back: () => void
+  opening: boolean
+  catalog: Catalog
+  setCatalog: (value: Catalog) => void
+  openPaper: (version: string) => void
+}
 type Dialog =
+  | { kind: 'info' }
   | { kind: 'root' | 'new' | 'rename' | 'sources' | 'import' }
   | { kind: 'relink'; version: Version }
   | { kind: 'chooseVersion' }
@@ -14,6 +24,8 @@ type Dialog =
   | { kind: 'delete'; id: string; receipt: Receipt; step: 1 | 2 }
 
 const icons = {
+  pin: 'M9 3h6l-1 6 4 4v2H6v-2l4-4zM12 15v6',
+  sidebar: 'M4 4h16q1 0 1 1v14q0 1-1 1H4q-1 0-1-1V5q0-1 1-1ZM9 4v16',
   shelf: 'M4 4v16M9 4v16M14 5l5 15M2 20h20',
   folder: 'M3 6a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2ZM3 10h18',
   paper: 'M5 3h9l5 5v13H5zM14 3v6h5M9 13h6M9 17h4',
@@ -545,6 +557,7 @@ function DeleteInfo({
 
 const unfiled: Shelf = { id: '', name: '未归类', folders: [] }
 const titles = {
+  info: '论文详情',
   root: '切换数据目录',
   new: '新建文献库',
   rename: '重命名文献库',
@@ -557,9 +570,7 @@ const titles = {
   delete: '永久删除论文数据',
 }
 
-export function LibraryHome({ catalog, setCatalog, openPaper }: Props) {
-  const [lib, setLib] = useState(catalog.libraries[0]?.id ?? '')
-  const [expanded, expand] = useState<Set<string>>(() => new Set([lib]))
+export function LibraryHome({ catalog, setCatalog, openPaper, reader, current, back, opening }: Props) {
   const [selected, select] = useState('')
   const [query, search] = useState('')
   const [nav, setNav] = useState(false)
@@ -572,6 +583,8 @@ export function LibraryHome({ catalog, setCatalog, openPaper }: Props) {
   useEffect(() => {
     if (!catalog.root && catalog.message) fail(catalog.message)
   }, [catalog.root, catalog.message])
+  const rail = useLibraryRail(catalog, !!reader, !!dialog)
+  const { lib, setLib, expanded, expand } = rail
   const shelf = catalog.libraries.find((l) => l.id === lib) ?? unfiled
   const work = catalog.works.find((w) => w.id === selected)
   const term = query.trim().toLowerCase()
@@ -588,7 +601,7 @@ export function LibraryHome({ catalog, setCatalog, openPaper }: Props) {
     return map
   }, [sorted, term])
   const rows = groups.get(shelf.id) ?? []
-  const busy = !!progress
+  const busy = !!progress || opening
   function show(m?: Dialog) {
     fail('')
     if (m) notify('')
@@ -599,6 +612,21 @@ export function LibraryHome({ catalog, setCatalog, openPaper }: Props) {
     select(id)
     setNav(false)
     expand((prev) => new Set(prev).add(library))
+  }
+  function read(id: string) {
+    show()
+    rail.close()
+    setNav(false)
+    openPaper(id)
+  }
+  function visit(library: string, w: Work) {
+    go(library, w.id)
+    if (activeVersion(w)?.available) read(w.current)
+    else show({ kind: 'info' })
+  }
+  function details(library: string, w: Work) {
+    go(library, w.id)
+    show({ kind: 'info' })
   }
   async function run(label: string, task: () => Promise<void>) {
     if (lock.current) return
@@ -634,9 +662,14 @@ export function LibraryHome({ catalog, setCatalog, openPaper }: Props) {
       } else if (a.kind === 'import') {
         search('')
         go(a.library)
+      } else if (a.kind === 'version') {
+        if (work?.versions.some((v) => v.id === current)) read(a.version)
+        else show({ kind: 'info' })
+        return
       } else if (a.kind === 'membership') {
         const ids = next.works.find((w) => w.id === a.work)?.libraries ?? []
         if (!ids.includes(shelf.id)) go(ids[0] ?? '', a.work)
+        if (dialog?.kind === 'info') return
       } else if (a.kind === 'folder' || a.kind === 'scan') {
         search('')
         select('')
@@ -719,9 +752,23 @@ export function LibraryHome({ catalog, setCatalog, openPaper }: Props) {
       </div>
     )
 
+  const navigation = (
+    <button
+      ref={rail.button}
+      className="erl-trigger"
+      aria-label="文献库"
+      title={rail.fixed ? '收起文献库' : '文献库'}
+      {...rail.trigger}
+    >
+      <Icon name="sidebar" size={17} />
+      文献库
+    </button>
+  )
   return (
     <div
-      className="erl-home"
+      className="erl-workspace"
+      ref={rail.container}
+      data-reading={!!reader}
       onDragOver={(e) => {
         e.preventDefault()
         if (!busy && !dialog && shelf.id && e.dataTransfer.types.includes('Files')) drag(true)
@@ -750,174 +797,232 @@ export function LibraryHome({ catalog, setCatalog, openPaper }: Props) {
         }
       }}
     >
-      {heading}
-      {!dialog && status}
-      <div className="erl-body" data-nav={nav} inert={busy}>
-        <nav aria-label="文献库">
-          <div className="erl-line erl-nav-head">
-            <h2 className="erl-grow">文献库</h2>
-            <button
-              className="erl-icon"
-              title="新建文献库"
-              aria-label="新建文献库"
-              onClick={() => show({ kind: 'new' })}
-            >
-              <Icon name="add" size={18} />
-            </button>
-          </div>
-          <label className="erl-search">
-            <Icon name="search" />
-            <input
-              className="erl-grow"
-              type="search"
-              placeholder="搜索标题或作者"
-              aria-label="搜索论文"
-              value={query}
-              onChange={(e) => search(e.target.value)}
-            />
-          </label>
-          <div className="erl-tree">
-            {[...catalog.libraries, unfiled].map((l) => {
-              const papers = groups.get(l.id) ?? []
-              const active = shelf.id === l.id
-              const open = term ? !!papers.length : expanded.has(l.id)
-              return (
-                <div key={l.id}>
-                  <div className="erl-line erl-group" data-selected={active && !work}>
-                    <button
-                      className="erl-icon"
-                      disabled={!!term || !papers.length}
-                      aria-label={(open ? '收起' : '展开') + l.name}
-                      aria-expanded={open}
-                      onClick={() => {
-                        const next = new Set(expanded)
-                        if (open) next.delete(l.id)
-                        else next.add(l.id)
-                        expand(next)
-                      }}
-                    >
-                      <Icon name="next" size={14} />
-                    </button>
-                    <button className="erl-grow" title={l.name} onClick={() => go(l.id)}>
-                      <Icon name={l.id ? 'shelf' : 'folder'} />
-                      <span className="erl-cut erl-grow">{l.name}</span>
-                      <small>{papers.length}</small>
-                    </button>
-                  </div>
-                  {open && papers.length > 0 && (
-                    <div className="erl-branch">
-                      {papers.map((w) => (
-                        <button
-                          key={w.id}
-                          title={w.title}
-                          aria-current={active && selected === w.id ? 'page' : undefined}
-                          onClick={() => go(l.id, w.id)}
-                        >
-                          <Icon name={activeVersion(w)?.available ? 'paper' : 'unlink'} size={14} />
-                          <span className="erl-cut">{w.title}</span>
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              )
-            })}
-          </div>
-        </nav>
-        <main key={lib + '-' + selected}>
-          <div className="erl-content">
-            {work ? (
-              <>
-                <button className="erl-back" onClick={() => select('')}>
-                  <Icon name="back" />
-                  <span className="erl-cut">{shelf.name}</span>
+      {!reader && <div className="erl-home erl-header">{heading}</div>}
+      {!dialog && status && (
+        <div className={'erl-home erl-notice' + (reader ? ' erl-toast' : '')}>{status}</div>
+      )}
+      <div className="erl-body" data-nav={nav}>
+        <div
+          ref={rail.sidebar}
+          className="erl-home erl-rail"
+          style={{ width: rail.actual }}
+          data-visible={rail.visible}
+          data-float={!!reader && !rail.fixed}
+          inert={busy || !rail.visible}
+          {...rail.hover}
+        >
+          <nav aria-label="文献库">
+            <div className="erl-line erl-nav-head">
+              <h2 className="erl-grow">文献库</h2>
+              {reader && rail.canPin && (
+                <button
+                  className="erl-icon"
+                  title={rail.fixed ? '取消固定' : '固定文献库'}
+                  aria-label={rail.fixed ? '取消固定' : '固定文献库'}
+                  aria-pressed={rail.fixed}
+                  onClick={rail.pin}
+                >
+                  <Icon name="pin" />
                 </button>
-                <WorkInfo
-                  work={work}
-                  catalog={catalog}
-                  shelf={shelf}
-                  run={actOn}
-                  show={show}
-                  read={openPaper}
-                  remove={() => deletion(work.id)}
-                />
-              </>
-            ) : (
-              <>
-                <div className="erl-line erl-wrap erl-toolbar">
-                  <div className="erl-line erl-grow">
-                    <h1>{shelf.name}</h1>
-                    {shelf.id && (
+              )}
+              <button
+                className="erl-icon"
+                title="新建文献库"
+                aria-label="新建文献库"
+                onClick={() => show({ kind: 'new' })}
+              >
+                <Icon name="add" size={18} />
+              </button>
+            </div>
+            <label className="erl-search">
+              <Icon name="search" />
+              <input
+                className="erl-grow"
+                type="search"
+                placeholder="搜索标题或作者"
+                aria-label="搜索论文"
+                value={query}
+                onChange={(e) => search(e.target.value)}
+              />
+            </label>
+            <div className="erl-tree">
+              {[...catalog.libraries, unfiled].map((l) => {
+                const papers = groups.get(l.id) ?? []
+                const active = shelf.id === l.id
+                const open = term ? !!papers.length : expanded.has(l.id)
+                return (
+                  <div key={l.id}>
+                    <div className="erl-line erl-group" data-selected={active && !reader}>
                       <button
                         className="erl-icon"
-                        title="重命名文献库"
-                        aria-label="重命名文献库"
-                        onClick={() => show({ kind: 'rename' })}
+                        disabled={!!term || !papers.length}
+                        aria-label={(open ? '收起' : '展开') + l.name}
+                        aria-expanded={open}
+                        onClick={() => {
+                          const next = new Set(expanded)
+                          if (open) next.delete(l.id)
+                          else next.add(l.id)
+                          expand(next)
+                        }}
                       >
-                        <Icon name="edit" />
+                        <Icon name="next" size={14} />
                       </button>
-                    )}
-                  </div>
-                  {shelf.id && (
-                    <div className="erl-actions">
-                      <button className="erl-border" onClick={() => show({ kind: 'sources' })}>
-                        <Icon name="folder" />
-                        来源目录
-                      </button>
-                      <button className="er-primary" onClick={() => show({ kind: 'import' })}>
-                        <Icon name="add" />
-                        引用 PDF
+                      <button
+                        className="erl-grow"
+                        title={l.name}
+                        onClick={() => {
+                          if (reader) {
+                            const next = new Set(expanded)
+                            if (open) next.delete(l.id)
+                            else next.add(l.id)
+                            expand(next)
+                            setLib(l.id)
+                          } else go(l.id)
+                        }}
+                      >
+                        <Icon name={l.id ? 'shelf' : 'folder'} />
+                        <span className="erl-cut erl-grow">{l.name}</span>
+                        <small>{papers.length}</small>
                       </button>
                     </div>
+                    {open && papers.length > 0 && (
+                      <div className="erl-branch">
+                        {papers.map((w) => (
+                          <div
+                            key={w.id}
+                            className="erl-paper-line"
+                            onContextMenu={(e) => {
+                              e.preventDefault()
+                              details(l.id, w)
+                            }}
+                          >
+                            <button
+                              className="erl-grow"
+                              title={w.title}
+                              aria-current={w.versions.some((v) => v.id === current) ? 'page' : undefined}
+                              onClick={() => visit(l.id, w)}
+                            >
+                              <Icon name={activeVersion(w)?.available ? 'paper' : 'unlink'} size={14} />
+                              <span className="erl-cut">{w.title}</span>
+                            </button>
+                            <button
+                              className="erl-icon erl-more"
+                              aria-label={'更多操作 · ' + w.title}
+                              onClick={() => details(l.id, w)}
+                            >
+                              ···
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )
+              })}
+            </div>
+            {reader && (
+              <button
+                className="erl-browse"
+                onClick={() => {
+                  rail.close()
+                  back()
+                }}
+              >
+                <Icon name="shelf" />
+                浏览全部文献
+              </button>
+            )}
+          </nav>
+          <div className="erl-grip" {...rail.handle} />
+        </div>
+
+        {reader ? (
+          <div className="erl-reader">{reader(navigation)}</div>
+        ) : (
+          <main className="erl-home" key={lib} inert={busy}>
+            <div className="erl-content">
+              <div className="erl-line erl-wrap erl-toolbar">
+                <div className="erl-line erl-grow">
+                  <h1>{shelf.name}</h1>
+                  {shelf.id && (
+                    <button
+                      className="erl-icon"
+                      title="重命名文献库"
+                      aria-label="重命名文献库"
+                      onClick={() => show({ kind: 'rename' })}
+                    >
+                      <Icon name="edit" />
+                    </button>
                   )}
                 </div>
-                {!!rows.length && (
-                  <div className="erl-line erl-count">
-                    <span className="erl-grow">
-                      {term ? '库内匹配 ' : ''}
-                      {rows.length} 篇论文
-                    </span>
-                    {shelf.folders.length > 0 && (
-                      <button onClick={() => actOn({ kind: 'scan', library: shelf.id })}>
-                        <Icon name="refresh" size={14} />
-                        重新扫描
+                {shelf.id && (
+                  <div className="erl-actions">
+                    <button className="erl-border" onClick={() => show({ kind: 'sources' })}>
+                      <Icon name="folder" />
+                      来源目录
+                    </button>
+                    <button className="er-primary" onClick={() => show({ kind: 'import' })}>
+                      <Icon name="add" />
+                      引用 PDF
+                    </button>
+                  </div>
+                )}
+              </div>
+              {!!rows.length && (
+                <div className="erl-line erl-count">
+                  <span className="erl-grow">
+                    {term ? '库内匹配 ' : ''}
+                    {rows.length} 篇论文
+                  </span>
+                  {shelf.folders.length > 0 && (
+                    <button onClick={() => actOn({ kind: 'scan', library: shelf.id })}>
+                      <Icon name="refresh" size={14} />
+                      重新扫描
+                    </button>
+                  )}
+                </div>
+              )}
+              {!rows.length && (
+                <div className="erl-empty">
+                  <Icon name={term ? 'search' : 'book'} size={38} />
+                  {term ? (
+                    <>
+                      <h2>本库没有匹配的论文</h2>
+                      <button className="erl-border" onClick={() => search('')}>
+                        清除搜索
                       </button>
-                    )}
-                  </div>
-                )}
-                {!rows.length && (
-                  <div className="erl-empty">
-                    <Icon name={term ? 'search' : 'book'} size={38} />
-                    {term ? (
-                      <>
-                        <h2>本库没有匹配的论文</h2>
-                        <button className="erl-border" onClick={() => search('')}>
-                          清除搜索
+                    </>
+                  ) : shelf.id ? (
+                    <>
+                      <h2>把 PDF 拖到这里</h2>
+                      <p>文件保留在原位置，也可以从来源目录批量引用。</p>
+                      {!!shelf.folders.length && (
+                        <button
+                          className="erl-border"
+                          onClick={() => actOn({ kind: 'scan', library: shelf.id })}
+                        >
+                          <Icon name="refresh" />
+                          重新扫描
                         </button>
-                      </>
-                    ) : shelf.id ? (
-                      <>
-                        <h2>把 PDF 拖到这里</h2>
-                        <p>文件保留在原位置，也可以从来源目录批量引用。</p>
-                        {!!shelf.folders.length && (
-                          <button
-                            className="erl-border"
-                            onClick={() => actOn({ kind: 'scan', library: shelf.id })}
-                          >
-                            <Icon name="refresh" />
-                            重新扫描
-                          </button>
-                        )}
-                      </>
-                    ) : (
-                      <p>移出所有文献库的论文会保留在这里。</p>
-                    )}
-                  </div>
-                )}
-                {rows.map((w) => {
-                  const v = activeVersion(w)
-                  return (
-                    <button key={w.id} className="erl-item" onClick={() => go(shelf.id, w.id)}>
+                      )}
+                    </>
+                  ) : (
+                    <p>移出所有文献库的论文会保留在这里。</p>
+                  )}
+                </div>
+              )}
+              {rows.map((w) => {
+                const v = activeVersion(w)
+                return (
+                  <div
+                    className="erl-paper-line"
+                    key={w.id}
+                    onContextMenu={(e) => {
+                      e.preventDefault()
+                      details(shelf.id, w)
+                    }}
+                  >
+                    <button className="erl-item erl-grow" onClick={() => visit(shelf.id, w)}>
                       <Icon name="paper" size={20} />
                       <span className="erl-grow">
                         <strong>{w.title}</strong>
@@ -937,120 +1042,139 @@ export function LibraryHome({ catalog, setCatalog, openPaper }: Props) {
                       ) : (
                         <small className="erl-danger">来源失联</small>
                       )}
-                      <Icon name="next" size={15} />
                     </button>
-                  )
-                })}
-              </>
-            )}
-          </div>
-        </main>
+                    <button
+                      className="erl-icon erl-more"
+                      aria-label={'更多操作 · ' + w.title}
+                      onClick={() => details(shelf.id, w)}
+                    >
+                      ···
+                    </button>
+                  </div>
+                )
+              })}
+            </div>
+          </main>
+        )}
       </div>
-      {dragging && <div className="erl-drop">引用到「{shelf.name}」</div>}
-      {dialog && (
-        <Modal
-          key={dialog.kind === 'delete' ? dialog.step : dialog.kind}
-          title={titles[dialog.kind] + (dialog.kind === 'delete' ? '（' + dialog.step + '/2）' : '')}
-          close={() => show()}
-          busy={busy}
-        >
-          <fieldset disabled={busy}>
-            {dialog.kind === 'root' && <RootForm root={catalog.root} run={actOn} fail={fail} />}
-            {(dialog.kind === 'new' || dialog.kind === 'rename') && (
-              <form
-                className="erl-form"
-                onSubmit={(e) => {
-                  e.preventDefault()
-                  const name = String(new FormData(e.currentTarget).get('name') ?? '').trim()
-                  if (!name) {
-                    fail('请输入文献库名称')
-                    return
-                  }
-                  actOn(
-                    dialog.kind === 'new'
-                      ? { kind: 'new', name }
-                      : { kind: 'rename', name, library: shelf.id },
-                  )
-                }}
-              >
-                <label>
-                  文献库名称
-                  <input
-                    name="name"
-                    required
-                    autoFocus
-                    defaultValue={dialog.kind === 'new' ? '' : shelf.name}
-                  />
-                </label>
-                <button className="er-primary">{dialog.kind === 'new' ? '新建' : '保存'}</button>
-              </form>
-            )}
-            {dialog.kind === 'sources' && <Sources shelf={shelf} run={actOn} fail={fail} />}
-            {(dialog.kind === 'import' || dialog.kind === 'relink') && (
-              <LinkFiles
-                shelf={shelf}
-                version={dialog.kind === 'relink' ? dialog.version : undefined}
-                run={actOn}
-                fail={fail}
-              />
-            )}
-            {dialog.kind === 'chooseVersion' && work && (
-              <ChooseVersion catalog={catalog} work={work} show={show} />
-            )}
-            {dialog.kind === 'split' && work && (
-              <div className="erl-form">
-                <strong>
-                  将《{work.title}》的 {dialog.version.label} 拆为独立论文？
-                </strong>
-                <div className="erl-file">{dialog.version.paths[0]}</div>
-                <p>这份 PDF 的笔记、译文、阅读位置与会话关联都会随版本保留，所属文献库保持一致。</p>
-                <div className="erl-actions">
-                  <button className="erl-border" onClick={() => show()}>
-                    取消
-                  </button>
-                  <button
-                    className="er-primary"
-                    onClick={() => actOn({ kind: 'split', version: dialog.version.id })}
-                  >
-                    确认拆分
-                  </button>
+      <div className="erl-home erl-overlays">
+        {dragging && <div className="erl-drop">引用到「{shelf.name}」</div>}
+        {dialog && (
+          <Modal
+            key={dialog.kind === 'delete' ? dialog.step : dialog.kind}
+            title={titles[dialog.kind] + (dialog.kind === 'delete' ? '（' + dialog.step + '/2）' : '')}
+            close={() => show()}
+            busy={busy}
+          >
+            <fieldset disabled={busy}>
+              {dialog.kind === 'info' && work && (
+                <WorkInfo
+                  work={work}
+                  catalog={catalog}
+                  shelf={shelf}
+                  run={actOn}
+                  show={show}
+                  read={read}
+                  remove={() => deletion(work.id)}
+                />
+              )}
+              {dialog.kind === 'root' && <RootForm root={catalog.root} run={actOn} fail={fail} />}
+              {(dialog.kind === 'new' || dialog.kind === 'rename') && (
+                <form
+                  className="erl-form"
+                  onSubmit={(e) => {
+                    e.preventDefault()
+                    const name = String(new FormData(e.currentTarget).get('name') ?? '').trim()
+                    if (!name) {
+                      fail('请输入文献库名称')
+                      return
+                    }
+                    actOn(
+                      dialog.kind === 'new'
+                        ? { kind: 'new', name }
+                        : { kind: 'rename', name, library: shelf.id },
+                    )
+                  }}
+                >
+                  <label>
+                    文献库名称
+                    <input
+                      name="name"
+                      required
+                      autoFocus
+                      defaultValue={dialog.kind === 'new' ? '' : shelf.name}
+                    />
+                  </label>
+                  <button className="er-primary">{dialog.kind === 'new' ? '新建' : '保存'}</button>
+                </form>
+              )}
+              {dialog.kind === 'sources' && <Sources shelf={shelf} run={actOn} fail={fail} />}
+              {(dialog.kind === 'import' || dialog.kind === 'relink') && (
+                <LinkFiles
+                  shelf={shelf}
+                  version={dialog.kind === 'relink' ? dialog.version : undefined}
+                  run={actOn}
+                  fail={fail}
+                />
+              )}
+              {dialog.kind === 'chooseVersion' && work && (
+                <ChooseVersion catalog={catalog} work={work} show={show} />
+              )}
+              {dialog.kind === 'split' && work && (
+                <div className="erl-form">
+                  <strong>
+                    将《{work.title}》的 {dialog.version.label} 拆为独立论文？
+                  </strong>
+                  <div className="erl-file">{dialog.version.paths[0]}</div>
+                  <p>这份 PDF 的笔记、译文、阅读位置与会话关联都会随版本保留，所属文献库保持一致。</p>
+                  <div className="erl-actions">
+                    <button className="erl-border" onClick={() => show()}>
+                      取消
+                    </button>
+                    <button
+                      className="er-primary"
+                      onClick={() => actOn({ kind: 'split', version: dialog.version.id })}
+                    >
+                      确认拆分
+                    </button>
+                  </div>
                 </div>
-              </div>
-            )}
-            {dialog.kind === 'merge' && work && (
-              <div className="erl-form">
-                <strong>
-                  将《{dialog.other.title}》的 {dialog.other.versions.length} 个版本并入《{work.title}》？
-                </strong>
-                <div>
-                  {dialog.other.author}
-                  {dialog.other.versions.map((v) => (
-                    <div key={v.id} className="erl-file">
-                      {v.label} · {v.paths[0]}
-                    </div>
-                  ))}
+              )}
+              {dialog.kind === 'merge' && work && (
+                <div className="erl-form">
+                  <strong>
+                    将《{dialog.other.title}》的 {dialog.other.versions.length} 个版本并入《{work.title}》？
+                  </strong>
+                  <div>
+                    {dialog.other.author}
+                    {dialog.other.versions.map((v) => (
+                      <div key={v.id} className="erl-file">
+                        {v.label} · {v.paths[0]}
+                      </div>
+                    ))}
+                  </div>
+                  <p>合并后使用当前论文的标题，所属文献库将共享合并后的版本。各版本保留自己的笔记和译文。</p>
+                  <div className="erl-actions">
+                    <button className="erl-border" onClick={() => show()}>
+                      取消
+                    </button>
+                    <button
+                      className="er-primary"
+                      onClick={() => actOn({ kind: 'merge', work: dialog.other.id, into: work.id })}
+                    >
+                      确认合并
+                    </button>
+                  </div>
                 </div>
-                <p>合并后使用当前论文的标题，所属文献库将共享合并后的版本。各版本保留自己的笔记和译文。</p>
-                <div className="erl-actions">
-                  <button className="erl-border" onClick={() => show()}>
-                    取消
-                  </button>
-                  <button
-                    className="er-primary"
-                    onClick={() => actOn({ kind: 'merge', work: dialog.other.id, into: work.id })}
-                  >
-                    确认合并
-                  </button>
-                </div>
-              </div>
-            )}
-            {dialog.kind === 'delete' && (
-              <DeleteInfo {...dialog} close={() => show()} confirm={() => deletion(dialog.id, dialog)} />
-            )}
-          </fieldset>
-          {status}
-        </Modal>
-      )}
+              )}
+              {dialog.kind === 'delete' && (
+                <DeleteInfo {...dialog} close={() => show()} confirm={() => deletion(dialog.id, dialog)} />
+              )}
+            </fieldset>
+            {status}
+          </Modal>
+        )}
+      </div>
     </div>
   )
 }
