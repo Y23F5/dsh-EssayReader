@@ -8,6 +8,8 @@ type Props = { catalog: Catalog; setCatalog: (value: Catalog) => void; openPaper
 type Dialog =
   | { kind: 'root' | 'new' | 'rename' | 'sources' | 'import' }
   | { kind: 'relink'; version: Version }
+  | { kind: 'chooseVersion' }
+  | { kind: 'split'; version: Version }
   | { kind: 'merge'; other: Work }
   | { kind: 'delete'; id: string; receipt: Receipt; step: 1 | 2 }
 
@@ -314,6 +316,53 @@ function LinkFiles({
   )
 }
 
+function ChooseVersion({
+  catalog,
+  work,
+  show,
+}: {
+  catalog: Catalog
+  work: Work
+  show: (dialog: Dialog) => void
+}) {
+  const [query, setQuery] = useState('')
+  const term = query.trim().toLowerCase()
+  const options = catalog.works.filter(
+    (w) =>
+      w.id !== work.id &&
+      (!term ||
+        [w.title, w.author, ...w.versions.flatMap((v) => v.paths)].join(' ').toLowerCase().includes(term)),
+  )
+  return (
+    <div className="erl-form">
+      <p>选择要并入《{work.title}》的论文。</p>
+      <input
+        autoFocus
+        type="search"
+        aria-label="查找其他论文"
+        placeholder="搜索全部文献库的标题、作者或文件路径"
+        value={query}
+        onChange={(e) => setQuery(e.target.value)}
+      />
+      <div className="erl-versions">
+        {options.map((other) => (
+          <button className="erl-item" key={other.id} onClick={() => show({ kind: 'merge', other })}>
+            <span className="erl-grow">
+              <strong>{other.title}</strong>
+              <small>
+                {other.author} · {other.versions.length} 个版本
+              </small>
+              <small>{activeVersion(other)?.paths[0]}</small>
+            </span>
+            <Icon name="next" />
+          </button>
+        ))}
+        {!options.length && <p>没有匹配的论文</p>}
+      </div>
+    </div>
+  )
+}
+
 function WorkInfo({
   work,
   catalog,
@@ -376,7 +425,14 @@ function WorkInfo({
         <p>各库共享同一篇论文。取消所有勾选后，可在「未归类」找到它。</p>
       </section>
       <section>
-        <h2>版本与来源</h2>
+        <div className="erl-line erl-version-head">
+          <h2 className="erl-grow">版本与来源</h2>
+          {catalog.works.length > 1 && (
+            <button className="erl-border" onClick={() => show({ kind: 'chooseVersion' })}>
+              合并其他论文为版本
+            </button>
+          )}
+        </div>
         {work.versions.map((v) => (
           <div key={v.id} className="erl-version">
             <div className="erl-line erl-wrap">
@@ -393,6 +449,9 @@ function WorkInfo({
               <button className="erl-border" onClick={() => show({ kind: 'relink', version: v })}>
                 重新关联
               </button>
+              {work.versions.length > 1 && (
+                <button onClick={() => show({ kind: 'split', version: v })}>拆为独立论文</button>
+              )}
             </div>
             <p>
               第 {v.page} / {v.pages} 页　已译 {v.translated} 句　批注 {v.marks} 条　会话 {v.sessions} 个
@@ -493,6 +552,8 @@ const titles = {
   import: '引用 PDF',
   relink: '重新关联 PDF',
   merge: '合并为同一篇论文',
+  chooseVersion: '从文献库选择版本',
+  split: '拆为独立论文',
   delete: '永久删除论文数据',
 }
 
@@ -933,12 +994,43 @@ export function LibraryHome({ catalog, setCatalog, openPaper }: Props) {
                 fail={fail}
               />
             )}
+            {dialog.kind === 'chooseVersion' && work && (
+              <ChooseVersion catalog={catalog} work={work} show={show} />
+            )}
+            {dialog.kind === 'split' && work && (
+              <div className="erl-form">
+                <strong>
+                  将《{work.title}》的 {dialog.version.label} 拆为独立论文？
+                </strong>
+                <div className="erl-file">{dialog.version.paths[0]}</div>
+                <p>这份 PDF 的笔记、译文、阅读位置与会话关联都会随版本保留，所属文献库保持一致。</p>
+                <div className="erl-actions">
+                  <button className="erl-border" onClick={() => show()}>
+                    取消
+                  </button>
+                  <button
+                    className="er-primary"
+                    onClick={() => actOn({ kind: 'split', version: dialog.version.id })}
+                  >
+                    确认拆分
+                  </button>
+                </div>
+              </div>
+            )}
             {dialog.kind === 'merge' && work && (
               <div className="erl-form">
                 <strong>
                   将《{dialog.other.title}》的 {dialog.other.versions.length} 个版本并入《{work.title}》？
                 </strong>
-                <p>合并后使用当前论文的标题，所属文献库将共享合并后的版本。请核对作者和原文件后再合并。</p>
+                <div>
+                  {dialog.other.author}
+                  {dialog.other.versions.map((v) => (
+                    <div key={v.id} className="erl-file">
+                      {v.label} · {v.paths[0]}
+                    </div>
+                  ))}
+                </div>
+                <p>合并后使用当前论文的标题，所属文献库将共享合并后的版本。各版本保留自己的笔记和译文。</p>
                 <div className="erl-actions">
                   <button className="erl-border" onClick={() => show()}>
                     取消

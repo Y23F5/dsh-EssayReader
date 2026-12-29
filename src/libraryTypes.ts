@@ -36,6 +36,7 @@ export type Action =
   | { kind: 'scan'; library: string }
   | { kind: 'import'; library: string; paths: string[] }
   | { kind: 'merge'; work: string; into: string }
+  | { kind: 'split'; version: string }
   | { kind: 'relink'; version: string; path: string }
   | { kind: 'version'; version: string }
 export type Receipt = {

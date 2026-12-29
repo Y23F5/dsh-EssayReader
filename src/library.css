@@ -485,3 +485,20 @@
     flex-basis: 130px;
   }
 }
+.erl-version-head {
+  margin-bottom: 13px;
+}
+.erl-version-head h2 {
+  margin-bottom: 0;
+}
+.erl-versions {
+  overflow-y: auto;
+  max-height: 42vh;
+}
+.erl-versions .erl-item {
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.erl-versions small {
+  display: block;
+}

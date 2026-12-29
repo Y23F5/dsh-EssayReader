@@ -444,6 +444,28 @@ export class LibraryStore {
         this.bind(a.version, f)
         break
       }
+      case 'split': {
+        this.transaction(() => {
+          const { work, meta } = this.version(a.version)
+          const other = this.one(
+            'SELECT id FROM versions WHERE work=? AND id<>? ORDER BY rowid LIMIT 1',
+            work,
+            a.version,
+          )
+          if (!other) throw Error('这篇论文只有一个版本')
+          const { title, author } = JSON.parse(meta) as Metadata
+          const id = randomUUID()
+          this.run('INSERT INTO works VALUES(?,?,?,?,?)', id, title, author, a.version, Date.now())
+          this.run('INSERT INTO members SELECT lib,? FROM members WHERE work=?', id, work)
+          this.run('UPDATE versions SET work=? WHERE id=?', id, a.version)
+          this.run('UPDATE works SET active=? WHERE id=? AND active=?', other.id, work, a.version)
+          this.dirty(a.version, 'all')
+        })
+        this.flush()
+        return {
+          catalog: this.catalog('已独立收录《' + this.work(this.version(a.version).work).title + '》'),
+        }
+      }
       case 'merge': {
         if (a.work === a.into) throw Error('请选择两篇不同的论文')
         this.work(a.into)

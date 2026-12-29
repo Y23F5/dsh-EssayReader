@@ -83,6 +83,7 @@ const action = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('scan'), library }),
   z.object({ kind: z.literal('import'), library, paths: z.array(path).min(1) }),
   z.object({ kind: z.literal('merge'), work, into: work }),
+  z.object({ kind: z.literal('split'), version: id }),
   z.object({ kind: z.literal('relink'), version: id, path }),
   z.object({ kind: z.literal('version'), version: id }),
 ])
