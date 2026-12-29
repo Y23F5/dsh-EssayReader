@@ -1,0 +1,116 @@
+.er-root .er-export {
+  -webkit-app-region: no-drag;
+  box-sizing: border-box;
+  width: min(446px, calc(100vw - 32px));
+  max-height: calc(100dvh - 48px);
+  overflow: auto;
+  margin: auto;
+  padding: 22px;
+  border: 1px solid var(--er-border);
+  border-radius: 16px;
+  color: var(--er-fg);
+  background: var(--er-bg);
+  box-shadow: 0 14px 42px #0002;
+  font: 13px/1.55 var(--dsw-font-family);
+  white-space: normal;
+  text-align: left;
+}
+.er-export::backdrop {
+  background: rgb(10 13 17 / 34%);
+}
+.er-export h2 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+}
+.er-export p {
+  margin: 5px 0 0;
+  color: var(--er-muted);
+  font-size: 12px;
+}
+.er-export-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.er-export fieldset {
+  border: none;
+  margin: 18px 0 0;
+  padding: 0;
+  min-width: 0;
+}
+.er-export legend {
+  padding: 0;
+  margin-bottom: 6px;
+}
+.er-export-formats,
+.er-export-folder,
+.er-export label,
+.er-export footer {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.er-export-formats {
+  padding: 3px;
+  background: var(--er-soft);
+  border-radius: 10px;
+}
+.er-export-formats button {
+  flex: 1;
+  padding-inline: 4px;
+  color: var(--er-muted);
+}
+.er-root .er-export-formats button[aria-pressed='true'] {
+  background: var(--er-bg);
+  color: var(--er-fg);
+  box-shadow: 0 1px 4px #0001;
+}
+.er-export-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 8px;
+  margin-top: 14px;
+}
+.er-export-options label {
+  cursor: pointer;
+}
+.er-export-options input {
+  margin: 0;
+  accent-color: var(--er-accent);
+}
+.er-export-coverage,
+.er-export-path {
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: var(--er-soft);
+  margin-top: 14px;
+}
+.er-export-path {
+  user-select: text;
+  overflow-wrap: anywhere;
+}
+.er-export progress {
+  display: block;
+  width: 100%;
+  height: 6px;
+  margin: 6px 0;
+  accent-color: var(--er-accent);
+}
+.er-export-folder {
+  margin-top: 8px;
+}
+.er-export select,
+.er-export-folder input {
+  min-width: 0;
+  flex: 1;
+}
+.er-export p.er-export-error {
+  margin-top: 12px;
+  color: var(--er-fg);
+  overflow-wrap: anywhere;
+}
+.er-export footer {
+  justify-content: flex-end;
+  margin-top: 18px;
+}

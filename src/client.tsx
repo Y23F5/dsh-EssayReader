@@ -16,6 +16,8 @@ import { Pages, type Jump } from './Pages.tsx'
 import { LibraryHome } from './LibraryHome.tsx'
 import { act, type Catalog } from './libraryApi.ts'
 import libraryStyle from './library.css'
+import { Export } from './Export.tsx'
+import exportStyle from './export.css'
 import css from './reader.css'
 import translationStyle from './translate.css'
 
@@ -56,7 +58,7 @@ export function apply(ctx: Context) {
   })
   ctx.effect(() => {
     const style = document.createElement('style')
-    style.textContent = css + translationStyle + libraryStyle
+    style.textContent = css + translationStyle + libraryStyle + exportStyle
     document.head.append(style)
     return () => {
       style.remove()
@@ -360,6 +362,7 @@ function Reader({
         <button aria-pressed={side === 'chat'} onClick={() => panel(side === 'chat' ? undefined : 'chat')}>
           问 AI
         </button>
+        {doc && <Export doc={doc} paper={paper} />}
       </header>
       <div className="er-body">
         <Pages

@@ -5,6 +5,7 @@ import { readFile } from 'node:fs/promises'
 import { z } from 'zod'
 import { translate } from './translate.ts'
 import { route } from './document.ts'
+import { saveExport } from './exportHost.ts'
 import { Libraries } from './catalog.ts'
 
 export const name = 'essayReader'
@@ -156,6 +157,13 @@ export function apply(ctx: Context) {
     return new Response(null, { status: 204 })
   })
   serve('pdf', ['GET'], async (req) => pdf((await storage.active.file(version(req))).bytes))
+  serve('export', ['POST'], async (req) => {
+    const store = storage.active
+    return saveExport(req, store.root, async (id) => ({
+      paper: store.paper(id),
+      path: (await store.file(id)).path,
+    }))
+  })
   serve('asset', ['GET'], async (req) => {
     const key = new URL(req.url).searchParams.get('key') || ''
     if (key !== 'worker.mjs' && !/^(cmaps|standard_fonts|wasm)\/[\w-]+\.(bcmap|ttf|pfb|wasm|js)$/.test(key))
