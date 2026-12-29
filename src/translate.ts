@@ -42,12 +42,13 @@ export function translate(ctx: Context) {
             const call = await scope.llm.prepareCall(
               selected?.route ?? { provider, model },
               signal,
-              selected?.configure ?? ((controls, info) => {
-                if (!reasoningEffort) return controls
-                const level = info.reasoning?.efforts.find((e) => e.id === reasoningEffort)
-                if (!level) throw new UnsupportedEffort()
-                return { ...controls, reasoningEffort: level.id }
-              }),
+              selected?.configure ??
+                ((controls, info) => {
+                  if (!reasoningEffort) return controls
+                  const level = info.reasoning?.efforts.find((e) => e.id === reasoningEffort)
+                  if (!level) throw new UnsupportedEffort()
+                  return { ...controls, reasoningEffort: level.id }
+                }),
             )
             const parts = new Map<number, string>()
             for await (const e of call.stream({
@@ -77,7 +78,10 @@ export function translate(ctx: Context) {
             }
           } catch (e) {
             if (signal.aborted) return new Response(null, { status: 408 })
-            if (e instanceof UnsupportedEffort || (e as { code?: string })?.code === 'UNSUPPORTED_REASONING_EFFORT')
+            if (
+              e instanceof UnsupportedEffort ||
+              (e as { code?: string })?.code === 'UNSUPPORTED_REASONING_EFFORT'
+            )
               return new Response(null, { status: 409 })
             if (!(e instanceof SyntaxError)) return new Response(null, { status: 502 })
           }

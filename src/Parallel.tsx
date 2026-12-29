@@ -49,6 +49,7 @@ export function Parallel({
   const [status, tell] = useState<Status>()
   const [busy, start] = useState(false)
   const [pending, change] = useState<{ key: string; value: string }>()
+  const [saving, setSaving] = useState(false)
   const current = useRef<AbortController>(undefined)
   const list = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => () => current.current?.abort(), [ctx, doc])
@@ -87,14 +88,25 @@ export function Parallel({
     start(true)
     tell({ text: '正在准备翻译…' })
     try {
-      const model = auxiliary ? (await paperModel(ctx, paper.sessions[0], signal)) ?? route : route
+      const model = auxiliary ? ((await paperModel(ctx, paper.sessions[0], signal)) ?? route) : route
       for (let i = 0; i < items.length; i += batchSize) {
         signal.throwIfAborted()
         const group = items.slice(i, i + batchSize)
         const first = group[0]!.page
         const last = group.at(-1)!.page
         const pages = first === last ? first : first + '–' + last
-        tell({ text: '第 ' + pages + ' 页 · 正在翻译 ' + (i + 1) + '–' + (i + group.length) + ' / ' + items.length + ' 句' })
+        tell({
+          text:
+            '第 ' +
+            pages +
+            ' 页 · 正在翻译 ' +
+            (i + 1) +
+            '–' +
+            (i + group.length) +
+            ' / ' +
+            items.length +
+            ' 句',
+        })
         const response = await request('translate', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -103,14 +115,14 @@ export function Parallel({
             model: model.model,
             reasoningEffort: route.reasoningEffort,
             auxiliary,
-            sentences: group.map(s => ({ id: s.key, text: s.text })),
+            sentences: group.map((s) => ({ id: s.key, text: s.text })),
           }),
           signal,
         })
         const batch: TranslationBatch = await response.json()
         signal.throwIfAborted()
-        const result = new Map(batch.sentences.map(s => [s.id, s.text]))
-        const values: Translation[] = group.flatMap(row => {
+        const result = new Map(batch.sentences.map((s) => [s.id, s.text]))
+        const values: Translation[] = group.flatMap((row) => {
           const text = result.get(row.key)
           const old = latest.current.get(row.key)
           if (!text || (old?.personal && old.source.text !== row.text)) return []
@@ -118,7 +130,7 @@ export function Parallel({
         })
         if (values.length) await edit({ kind: 'translations', values })
         for (const value of values) saved.add(value.key)
-        flag(old => {
+        flag((old) => {
           const next = new Set(old)
           for (const row of group) {
             if (saved.has(row.key)) next.delete(row.key)
@@ -128,14 +140,18 @@ export function Parallel({
         })
         if (!values.length) break
       }
-      const remaining = items.filter(row => !saved.has(row.key))
-      const text = '已保存 ' + saved.size + ' 句' + (remaining.length ? ' · ' + remaining.length + ' 句待核对或未译' : '')
+      const remaining = items.filter((row) => !saved.has(row.key))
+      const text =
+        '已保存 ' +
+        saved.size +
+        ' 句' +
+        (remaining.length ? ' · ' + remaining.length + ' 句待核对或未译' : '')
       tell({ text, remaining })
     } catch (e) {
       const reason = signal.aborted ? '已停止' : e instanceof Error ? e.message : String(e)
       tell({
         text: reason + ' · 已保存 ' + saved.size + ' / ' + items.length + ' 句',
-        remaining: items.filter(row => !saved.has(row.key)),
+        remaining: items.filter((row) => !saved.has(row.key)),
         error: !signal.aborted,
       })
     } finally {
@@ -151,7 +167,8 @@ export function Parallel({
   const active = rows.find((s) => s.key === lock?.row.key)
   const mark = active && marked.get(active.key)
   const value = active && lookup(active)
-  const done = content.filter(row => lookup(row)).length
+  const editing = !!pending && pending.key === value?.key
+  const done = content.filter((row) => lookup(row)).length
   const groups: Sentence[][] = []
   for (const row of rows) {
     const group = groups.at(-1)
@@ -238,14 +255,14 @@ export function Parallel({
           range={range}
           rememberRange={rememberRange}
           close={() => configure(undefined)}
-          run={job => void run(job)}
+          run={(job) => void run(job)}
         />
       )}
       <div className="er-reading-bar">
         {busy ? (
           <button onClick={() => current.current?.abort()}>停止</button>
         ) : (
-          <button className="er-primary" disabled={!!pending} onClick={() => configure({})}>
+          <button className="er-primary" disabled={editing || saving} onClick={() => configure({})}>
             翻译
           </button>
         )}
@@ -257,22 +274,36 @@ export function Parallel({
           逐句附原文
         </button>
       </div>
-      {reading.error && <div className="er-hint" role="alert">{reading.error}</div>}
+      {reading.error && (
+        <div className="er-hint" role="alert">
+          {reading.error}
+        </div>
+      )}
       {status && (
         <div className="er-translate-status" role={status.error ? 'alert' : 'status'}>
           <span>{status.text}</span>
           {!!status.remaining?.length && (
-            <button disabled={busy || !!pending} onClick={() => configure({ selection: status.remaining, retry: true })}>
+            <button
+              disabled={busy || editing || saving}
+              onClick={() => configure({ selection: status.remaining, retry: true })}
+            >
               继续翻译
             </button>
           )}
-          {!busy && <button aria-label="关闭翻译提示" onClick={() => tell(undefined)}>×</button>}
+          {!busy && (
+            <button aria-label="关闭翻译提示" onClick={() => tell(undefined)}>
+              ×
+            </button>
+          )}
         </div>
       )}
       {!!failed.length && (
         <div className="er-review">
           {failed.length} 句的编号或数字需要核对{' '}
-          <button disabled={busy || !!pending} onClick={() => configure({ selection: failed, retry: true })}>
+          <button
+            disabled={busy || editing || saving}
+            onClick={() => configure({ selection: failed, retry: true })}
+          >
             重译这些句子
           </button>
         </div>
@@ -301,13 +332,16 @@ export function Parallel({
                 ›
               </button>
               {active.kind !== 'formula' && (
-                <button disabled={busy || !!pending} onClick={() => configure({ selection: [active], retry: !!value })}>
+                <button
+                  disabled={busy || editing || saving}
+                  onClick={() => configure({ selection: [active], retry: !!value })}
+                >
                   {value ? '重译' : '翻译'}
                 </button>
               )}
               {value && (
                 <button
-                  disabled={busy}
+                  disabled={busy || editing || saving}
                   onClick={() => change({ key: value.key, value: value.personal ?? value.text })}
                 >
                   改译
@@ -338,21 +372,28 @@ export function Parallel({
               <form
                 onSubmit={async (e) => {
                   e.preventDefault()
-                  await edit({
-                    kind: 'translations',
-                    values: [
-                      {
-                        ...value,
-                        personal:
-                          pending.value.trim() === value.text ? undefined : pending.value.trim() || undefined,
-                      },
-                    ],
-                  })
-                  change(undefined)
+                  if (saving || busy) return
+                  setSaving(true)
+                  try {
+                    const text = pending.value.trim()
+                    await edit({
+                      kind: 'translations',
+                      values: [{ ...value, personal: text === value.text ? undefined : text || undefined }],
+                    })
+                    change(undefined)
+                  } catch (e) {
+                    tell({
+                      text: '改译保存失败 · ' + (e instanceof Error ? e.message : String(e)),
+                      error: true,
+                    })
+                  } finally {
+                    setSaving(false)
+                  }
                 }}
               >
                 <textarea
                   aria-label="编辑本句译文"
+                  disabled={saving || busy}
                   value={pending.value}
                   autoFocus
                   onChange={(e) => change({ ...pending, value: e.target.value })}
@@ -366,7 +407,9 @@ export function Parallel({
                   <button type="button" onClick={() => change(undefined)}>
                     取消
                   </button>
-                  <button className="er-primary">保存改译</button>
+                  <button disabled={saving || busy || !pending.value.trim()} className="er-primary">
+                    保存改译
+                  </button>
                 </div>
               </form>
             )}
