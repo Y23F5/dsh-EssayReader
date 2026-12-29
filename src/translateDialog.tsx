@@ -17,24 +17,128 @@ import {
 const preferenceKey = 'dsh-essay-reader.translation.v1'
 const scopes = { selection: '选句', page: '本页', range: '页码范围', all: '全文' }
 type Scope = keyof typeof scopes
-type Preferences = { model: string; effort: string; scope: Scope }
+type Preferences = { model: string; effort: string }
 
 function preferences(): Preferences {
   try {
     const saved = JSON.parse(localStorage.getItem(preferenceKey) ?? 'null')
-    if (
-      typeof saved?.model === 'string' &&
-      typeof saved.effort === 'string' &&
-      Object.hasOwn(scopes, saved.scope)
-    )
-      return saved
+    if (typeof saved?.model === 'string' && typeof saved.effort === 'string') return saved
   } catch {
     // A webview can disallow persisted preferences.
   }
-  return { model: '', effort: '', scope: 'page' }
+  return { model: '', effort: '' }
+}
+
+export function useTranslationModel(ctx: Context) {
+  const [saved] = useState(preferences)
+  const [choice, choose] = useState(saved.model)
+  const [effort, setEffort] = useState(saved.effort)
+  const store = ctx.modelDirectories.catalogState
+  const catalog = useSyncExternalStore(store.subscribe, store.getSnapshot)
+  const models = useMemo(
+    () =>
+      ctx.modelDirectories.pickerGroups(catalog.value?.groups ?? []).flatMap((g) =>
+        g.models.map((m) => ({
+          id: JSON.stringify([g.id, m.id]),
+          provider: g.id,
+          model: m.id,
+          name: m.name,
+          label: g.name + ' · ' + m.name,
+          reasoning: m.reasoning,
+        })),
+      ),
+    [ctx, catalog.value],
+  )
+  const selected = models.find((m) => m.id === choice)
+  const auxiliary = choice === 'auxiliary'
+  const route = auxiliary ? catalog.value?.default : selected
+  const levels = selected?.reasoning?.efforts ?? []
+  const unavailable = !!effort && !levels.some((level) => level.id === effort)
+  const defaultLevel = levels.find((level) => level.id === selected?.reasoning?.defaultEffort)
+
+  useEffect(() => {
+    void ctx.modelDirectories.readCatalog()
+  }, [ctx])
+  function remember(model: string, level: string) {
+    choose(model)
+    setEffort(level)
+    try {
+      localStorage.setItem(preferenceKey, JSON.stringify({ model, effort: level }))
+    } catch {}
+  }
+  function label(result: Model) {
+    const model = models.find((m) => m.provider === result.provider && m.model === result.model)
+    const level = model?.reasoning?.efforts.find((e) => e.id === result.reasoningEffort)
+    const name = model?.label ?? result.provider + ' · ' + result.model
+    return result.reasoningEffort ? name + ' · ' + (level?.name ?? result.reasoningEffort) : name
+  }
+  const target =
+    catalog.status === 'ready' && route && !unavailable && models.length
+      ? {
+          route: { provider: route.provider, model: route.model, reasoningEffort: effort || undefined },
+          auxiliary,
+          label,
+        }
+      : undefined
+  return {
+    target,
+    catalog,
+    models,
+    choice,
+    selected,
+    auxiliary,
+    effort,
+    levels,
+    unavailable,
+    defaultLevel,
+    remember,
+  }
+}
+
+type Picker = ReturnType<typeof useTranslationModel>
+export function ModelSelect({
+  picker,
+  disabled,
+  compact,
+}: {
+  picker: Picker
+  disabled?: boolean
+  compact?: boolean
+}) {
+  const { choice, auxiliary, selected, models, remember } = picker
+  return (
+    <select
+      aria-label="翻译模型"
+      title={selected?.label ?? (auxiliary ? '跟随 DSH · 论文逐句翻译' : '选择翻译模型')}
+      value={choice}
+      disabled={disabled}
+      onChange={(e) => remember(e.target.value, '')}
+    >
+      <option value="" disabled>
+        选择翻译模型
+      </option>
+      <option value="auxiliary">{compact ? '跟随 DSH' : '跟随 DSH · 论文逐句翻译'}</option>
+      {choice && !selected && !auxiliary && (
+        <option value={choice} disabled>
+          请重新选择模型
+        </option>
+      )}
+      {models.map((m) => (
+        <option value={m.id} key={m.id}>
+          {compact && choice === m.id ? m.name : m.label}
+        </option>
+      ))}
+    </select>
+  )
+}
+
+export async function previous(version: string, signal: AbortSignal): Promise<Reusable[]> {
+  const response = await request('previous?id=' + version, { signal })
+  return response.json()
 }
 
 type Props = {
+  picker: Picker
   version: string
   ctx: Context
   doc: PDFDocumentProxy
@@ -52,6 +156,7 @@ type Props = {
 }
 
 export function TranslateDialog({
+  picker,
   version,
   ctx,
   doc,
@@ -68,46 +173,17 @@ export function TranslateDialog({
   run,
 }: Props) {
   const dialog = useRef<HTMLDialogElement>(null)
-  const [saved] = useState(preferences)
-  const [choice, choose] = useState(saved.model)
-  const [effort, setEffort] = useState(saved.effort)
-  const [scope, setScope] = useState<Scope>(
-    selectFirst ? 'selection' : saved.scope === 'selection' ? 'page' : saved.scope,
-  )
+  const { target, catalog, models, selected, auxiliary, effort, levels, unavailable, defaultLevel } = picker
+  const [scope, setScope] = useState<Scope>(selectFirst ? 'selection' : 'page')
   const [from, setFrom] = useState(String(range?.[0] ?? page))
   const [to, setTo] = useState(String(range?.[1] ?? page))
   const [skip, setSkip] = useState(!retry)
   const [protect, setProtect] = useState(!retry)
-  const store = ctx.modelDirectories.catalogState
-  const catalog = useSyncExternalStore(store.subscribe, store.getSnapshot)
-  const models = useMemo(
-    () =>
-      ctx.modelDirectories.pickerGroups(catalog.value?.groups ?? []).flatMap((g) =>
-        g.models.map((m) => ({
-          id: JSON.stringify([g.id, m.id]),
-          provider: g.id,
-          model: m.id,
-          label: g.name + ' · ' + m.name,
-          reasoning: m.reasoning,
-        })),
-      ),
-    [ctx, catalog.value],
-  )
-  const selected = models.find((m) => m.id === choice)
-  const auxiliary = choice === 'auxiliary'
-  const route = auxiliary ? catalog.value?.default : selected
-  const levels = selected?.reasoning?.efforts ?? []
-  const unavailable = !!effort && !levels.some((level) => level.id === effort)
-  const defaultLevel = levels.find((level) => level.id === selected?.reasoning?.defaultEffort)
-
   useLayoutEffect(() => {
     const node = dialog.current!
     node.showModal()
     return () => node.close()
   }, [])
-  useEffect(() => {
-    void ctx.modelDirectories.readCatalog()
-  }, [ctx])
 
   const first = scope === 'range' ? Number(from) : scope === 'all' ? 1 : page
   const last = scope === 'range' ? Number(to) : scope === 'all' ? doc.numPages : page
@@ -144,8 +220,7 @@ export function TranslateDialog({
   const [reuse, enableReuse] = useState(true)
   useEffect(() => {
     const controller = new AbortController()
-    void request('previous?id=' + version, { signal: controller.signal })
-      .then((r) => r.json())
+    void previous(version, controller.signal)
       .then((result) => setPool(result))
       .catch(() => {
         if (!controller.signal.aborted) setPool([])
@@ -157,36 +232,11 @@ export function TranslateDialog({
   const local = new Set(take.map((t) => t.key))
   const items = plan.items.filter((s) => !local.has(s.key))
   const count = items.length
-  const ready =
-    catalog.status === 'ready' &&
-    !!models.length &&
-    route &&
-    !unavailable &&
-    !problem &&
-    !!pool &&
-    (count > 0 || take.length > 0)
-
+  const ready = !!target && !problem && !!pool && (count > 0 || take.length > 0)
   function begin() {
-    if (!ready || !route) return
-    try {
-      localStorage.setItem(preferenceKey, JSON.stringify({ scope, model: choice, effort }))
-    } catch {
-      // Storage restrictions should not block a translation.
-    }
+    if (!ready || !target) return
     if (scope === 'range') rememberRange([first, last])
-    function label(result: Model) {
-      const model = models.find((m) => m.provider === result.provider && m.model === result.model)
-      const level = model?.reasoning?.efforts.find((e) => e.id === result.reasoningEffort)
-      const name = model?.label ?? result.provider + ' · ' + result.model
-      return result.reasoningEffort ? name + ' · ' + (level?.name ?? result.reasoningEffort) : name
-    }
-    run({
-      items,
-      reuse: take,
-      route: { provider: route.provider, model: route.model, reasoningEffort: effort || undefined },
-      auxiliary,
-      label,
-    })
+    run({ items, reuse: take, ...target })
   }
 
   return (
@@ -247,35 +297,17 @@ export function TranslateDialog({
       )}
       <label className="er-translate-field">
         翻译模型
-        <select
-          aria-label="翻译模型"
-          value={choice}
-          onChange={(e) => {
-            choose(e.target.value)
-            setEffort('')
-          }}
-        >
-          <option value="" disabled>
-            选择 DSH 模型
-          </option>
-          <option value="auxiliary">跟随 DSH · 论文逐句翻译</option>
-          {choice && !route && !auxiliary && (
-            <option value={choice} disabled>
-              上次的模型不可用
-            </option>
-          )}
-          {models.map((m) => (
-            <option value={m.id} key={m.id}>
-              {m.label}
-            </option>
-          ))}
-        </select>
+        <ModelSelect picker={picker} />
       </label>
       {auxiliary && <small>使用 DSH 辅助任务「论文逐句翻译」的模型与推理设置。</small>}
       {selected && (!!levels.length || unavailable) && (
         <label className="er-translate-field">
           推理等级
-          <select aria-label="推理等级" value={effort} onChange={(e) => setEffort(e.target.value)}>
+          <select
+            aria-label="推理等级"
+            value={effort}
+            onChange={(e) => picker.remember(picker.choice, e.target.value)}
+          >
             <option value="">{defaultLevel ? '默认 · ' + defaultLevel.name : '模型默认'}</option>
             {unavailable && (
               <option disabled value={effort}>

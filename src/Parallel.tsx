@@ -9,8 +9,8 @@ import type { Anchor, Change, Paper, Translation, Mark } from './document.ts'
 import { sourceOf, type Sentence } from './sentences.ts'
 import type { Reading } from './reading.ts'
 import type { Line } from './alignment.ts'
-import { TranslateDialog } from './translateDialog.tsx'
-import { batchSize, type Job, type Model } from './translatePlan.ts'
+import { ModelSelect, TranslateDialog, useTranslationModel, previous } from './translateDialog.tsx'
+import { matchPrevious, planTranslation, batchSize, type Job, type Model } from './translatePlan.ts'
 import { request } from './pdf.ts'
 
 type TranslationBatch = Model & { sentences: Line[] }
@@ -45,6 +45,7 @@ export function Parallel({
   openMark,
 }: Props) {
   const { rows, focus, lock } = reading
+  const picker = useTranslationModel(ctx)
   const sheet = useIllustrations(doc, page, paper.clips, !selected)
   const [viewer, view] = useState<{ page: number; item?: Visual }>()
   const visuals = sheet?.visuals ?? []
@@ -72,9 +73,7 @@ export function Parallel({
   const current = useRef<AbortController>(undefined)
   const list = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => () => current.current?.abort(), [ctx, doc])
-  useEffect(() => {
-    if (selected && !current.current) configure({})
-  }, [selected])
+
   useEffect(() => {
     if (!focus) list.current?.scrollTo(0, 0)
   }, [doc, page, selected])
@@ -96,6 +95,39 @@ export function Parallel({
   useLayoutEffect(() => {
     latest.current = records
   }, [records])
+
+  async function quick() {
+    if (current.current || reading.loading || editing || saving) return
+    const target = picker.target
+    if (!target) {
+      configure({})
+      return
+    }
+    const { items } = planTranslation(content, records, true, true)
+    if (!items.length) {
+      tell({ text: content.length ? '已全部翻译，可在翻译选项中重译。' : '此处未提取到可译文字。' })
+      return
+    }
+    const controller = new AbortController()
+    current.current = controller
+    start(true)
+    tell({ text: '正在核对已有译文…' })
+    try {
+      const pool = await previous(paper.id, controller.signal)
+      controller.signal.throwIfAborted()
+      const reuse = matchPrevious(items, pool, records)
+      const local = new Set(reuse.map((r) => r.key))
+      current.current = undefined
+      await run({ ...target, items: items.filter((r) => !local.has(r.key)), reuse })
+    } catch (e) {
+      tell({
+        text: controller.signal.aborted ? '已停止' : '核对已有译文失败 · ' + String(e),
+        error: !controller.signal.aborted,
+      })
+      current.current = undefined
+      start(false)
+    }
+  }
 
   async function run({ items, reuse, route, auxiliary, label }: Job) {
     if (current.current || (!items.length && !reuse.length)) return
@@ -284,6 +316,7 @@ export function Parallel({
       )}
       {dialog && (
         <TranslateDialog
+          picker={picker}
           version={paper.id}
           ctx={ctx}
           doc={doc}
@@ -300,14 +333,37 @@ export function Parallel({
           run={(job) => void run(job)}
         />
       )}
-      <div className="er-reading-bar">
-        {busy ? (
-          <button onClick={() => current.current?.abort()}>停止</button>
-        ) : (
-          <button className="er-primary" disabled={editing || saving} onClick={() => configure({})}>
-            翻译
+      <div className="er-translate-tools">
+        <div className="er-translate-split">
+          {busy ? (
+            <button className="er-primary" onClick={() => current.current?.abort()}>
+              停止翻译
+            </button>
+          ) : (
+            <button
+              className="er-primary"
+              disabled={editing || saving || reading.loading || !!reading.error}
+              onClick={() => void quick()}
+            >
+              {selected ? '翻译选句' : '翻译本页'}
+            </button>
+          )}
+          <button
+            className="er-primary"
+            aria-label="翻译范围与选项"
+            title="页码范围、全文与翻译选项"
+            aria-haspopup="dialog"
+            disabled={busy || editing || saving}
+            onClick={() => configure({})}
+          >
+            <svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true">
+              <path d="M2 4l4 4 4-4" stroke="currentColor" strokeWidth="1.4" />
+            </svg>
           </button>
-        )}
+        </div>
+        <ModelSelect picker={picker} compact disabled={busy} />
+      </div>
+      <div className="er-reading-bar">
         {selected ? <button onClick={whole}>‹ 回到整页</button> : <span>第 {page} 页</span>}
         <span>
           {done} / {content.length} 句
@@ -390,7 +446,7 @@ export function Parallel({
                   disabled={busy || editing || saving}
                   onClick={() => configure({ selection: [active], retry: !!value })}
                 >
-                  {value ? '重译' : '翻译'}
+                  {value ? '重译' : '翻译此句'}
                 </button>
               )}
               {value && (
