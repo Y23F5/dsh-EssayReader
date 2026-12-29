@@ -582,42 +582,78 @@ body:has(.er-root) > .hiddenCanvasElement[lang] {
   user-select: text;
   flex: 1;
   min-height: 0;
-  padding: 18px clamp(16px, 2cqw, 32px) 32px;
+  padding: 15px clamp(14px, 1.5cqw, 22px) 30px;
   scrollbar-gutter: stable;
 }
 .er-paragraph {
-  margin: 0 0 15px;
-  font-size: 16px;
-  line-height: 1.95;
-  letter-spacing: 0.01em;
+  margin: 0 0 11px;
+  font: 14px/1.62 var(--dsw-font-family);
   overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+.er-block-title {
+  font-size: 16px;
+  font-weight: 650;
+  line-height: 1.38;
+  text-wrap: balance;
+  margin-bottom: 7px;
+}
+.er-block-authors {
+  text-wrap: balance;
+  font-size: 13px;
+  line-height: 1.48;
+  margin-bottom: 5px;
+}
+.er-block-affiliation {
+  margin: 0;
+  color: var(--er-muted);
+  font-size: 12px;
+  line-height: 1.55;
+}
+.er-institute {
+  display: block;
+  position: relative;
+  padding-left: 1.05em;
+}
+.er-institute sup {
+  position: absolute;
+  left: 0;
+  top: 0.68em;
+}
+.er-byline {
+  display: inline-block;
+  max-width: 100%;
+}
+.er-paragraph sup {
+  font-size: 0.78em;
+  vertical-align: super;
+  line-height: 0;
+  margin-inline: 1px;
 }
 .er-block-heading {
   font-weight: 650;
-  font-size: 18px;
-  margin: 21px 0 8px;
+  font-size: 15px;
+  line-height: 1.42;
+  margin: 16px 0 5px;
+}
+.er-paragraph:first-child {
+  margin-top: 0;
 }
 .er-block-caption {
-  font-size: 14px;
+  font-size: 12.5px;
+  line-height: 1.52;
   color: var(--er-muted);
-  padding-left: 12px;
-  border-left: 2px solid var(--er-border);
+}
+.er-block-caption strong {
+  font-weight: 600;
+  color: var(--er-fg);
 }
 .er-sentence {
   cursor: text;
   border-radius: 3px;
   box-decoration-break: clone;
   -webkit-box-decoration-break: clone;
-  padding-block: 3px;
-}
-.er-sentence[data-original='true'] {
-  font:
-    17px/1.65 Georgia,
-    serif;
-  letter-spacing: 0;
-}
-.er-block-heading .er-sentence {
-  font-weight: 650;
+  padding-block: 1px;
 }
 .er-figure-hint,
 .er-figure-view header,
@@ -688,7 +724,7 @@ body:has(.er-root) > .hiddenCanvasElement[lang] {
   display: block;
   max-width: 100%;
   padding: 0;
-  margin: 16px auto 10px;
+  margin: 12px auto 6px;
   border-radius: 5px;
   cursor: zoom-in;
   background: white;
@@ -796,19 +832,15 @@ body:has(.er-root) > .hiddenCanvasElement[lang] {
 }
 .er-origin {
   display: block;
-  margin: 4px 0 12px;
-  font:
-    15px/1.55 Georgia,
-    serif;
-  letter-spacing: 0;
+  margin: 2px 0 6px;
+  font-size: min(13px, 0.96em);
+  line-height: 1.5;
+  font-weight: 400;
   color: var(--er-muted);
 }
-.er-pairs[data-bilingual='true'] .er-paragraph:not(.er-block-formula) .er-sentence {
+.er-pairs[data-bilingual='true'] .er-sentence[data-original='false'] {
   display: block;
-  padding: 3px 7px;
-}
-.er-pairs[data-bilingual='true'] .er-origin {
-  margin: 3px 0 7px;
+  padding: 2px 0;
 }
 .er-continuation,
 .er-edited {

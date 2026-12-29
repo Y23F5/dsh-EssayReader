@@ -28,6 +28,7 @@ export const isCaption = (text: string) => label.test(text)
 export const isTable = (text: string) => table.test(text)
 const number = /\(\d+[a-z]?\)$/
 const prose = (r: Sentence) =>
+  !!r.role ||
   r.kind === 'heading' ||
   (r.kind === 'body' &&
     (r.text.length > 68 || (/[a-z]{3,}\s+[a-z]{2,}\s+[a-z]+/i.test(r.text) && /[.!?:]$/.test(r.text))))
@@ -113,6 +114,16 @@ export function arrange(input: Sentence[]) {
     const tabular = below && inside.some((r) => /[0-9]+[.,]?[0-9]*|[✓✕]/.test(r.text))
     for (const r of inside) {
       if (prose(r) || !r.boxes.every((b) => contains(area, b))) continue
+      // A short contact line can otherwise be mistaken for a plot label.
+      if (!below && first.page === 1 && r.text.length < 54 && /@[^\s]+\./.test(r.text)) {
+        const b = boxes.get(r)!
+        if (b.y < 0.4 && b.y - area.y < 0.025 && bottom(b) < end - 0.02) {
+          area.y = bottom(b) + 0.003
+          area.h = end - area.y
+          covered.add(r)
+          continue
+        }
+      }
       if (below ? tabular && !/[!?。]$/.test(r.text) : !/[.?!。]$/.test(r.text) && r.text.length < 54)
         covered.add(r)
     }

@@ -15,6 +15,51 @@ import { ModelSelect, TranslateDialog, useTranslationModel, previous } from './t
 import { matchPrevious, planTranslation, batchSize, type Job, type Model } from './translatePlan.ts'
 import { request } from './pdf.ts'
 
+// Superscripts are presentation only. Keep the original string for saved
+// translations, selection anchors and sentence alignment.
+function original(row: Sentence) {
+  const { text, raised } = row
+  if (row.kind === 'caption') {
+    const label = text.match(/^(?:(?:fig(?:ure)?\.?|table)\s+[A-Z0-9]+[.:]|[图表]\s*\d+[.：]?)/i)?.[0]
+    if (label)
+      return (
+        <>
+          <strong>{label}</strong>
+          {text.slice(label.length)}
+        </>
+      )
+  }
+  if (!raised?.length) return text
+  if (row.role === 'affiliation' && raised[0]![0] === 0)
+    return raised.map(([from, to], index) => (
+      <span className="er-institute" key={from}>
+        <sup>{text.slice(from, to)}</sup>
+        {text.slice(to, raised[index + 1]?.[0])}
+      </span>
+    ))
+  let offset = 0
+  const parts = raised.map(([from, to]) => {
+    const before = text.slice(offset, from)
+    offset = to + (text[to] === ',' ? 1 : 0)
+    return (
+      <Fragment key={from}>
+        {before.match(/^\s*/)?.[0]}
+        <span className="er-byline">
+          {before.trimStart()}
+          <sup>{text.slice(from, to)}</sup>
+          {text.slice(to, offset)}
+        </span>
+      </Fragment>
+    )
+  })
+  return (
+    <>
+      {parts}
+      {text.slice(offset)}
+    </>
+  )
+}
+
 type TranslationBatch = Model & { sentences: Line[] }
 type Dialog = { selection?: Sentence[]; retry?: boolean }
 type Status = { text: string; remaining?: Sentence[]; error?: boolean }
@@ -263,7 +308,7 @@ export function Parallel({
     const label =
       row.kind === 'formula'
         ? '公式 ' + (row.text.match(/\(\d+\)$/)?.[0] ?? '')
-        : translation?.personal || translation?.text || row.text
+        : translation?.personal || translation?.text || original(row)
     return (
       <span className="er-unit" key={row.key}>
         <span
@@ -305,7 +350,7 @@ export function Parallel({
           )}
           {label}
           {issues.has(row.key) && <small className="er-review"> 核对</small>}
-          {bilingual && translation && <span className="er-origin">{row.text}</span>}
+          {bilingual && translation && <span className="er-origin">{original(row)}</span>}
         </span>
         {!translation || row.kind === 'formula' ? ' ' : null}
       </span>
@@ -426,6 +471,9 @@ export function Parallel({
         )}
         {groups.map((group) => {
           const first = group[0]!
+          const style =
+            first.role ??
+            (/^(?:abstract|摘要|references|参考文献)$/i.test(first.text.trim()) ? 'heading' : first.kind)
           const illustration = visuals.find((v) => v.kind === 'visual' && v.key === first.key)
           return (
             <Fragment key={first.group}>
@@ -433,7 +481,7 @@ export function Parallel({
               {first.kind === 'formula' ? (
                 <div className="er-block-formula">{group.map(draw)}</div>
               ) : (
-                <p className={'er-paragraph er-block-' + first.kind}>{group.map(draw)}</p>
+                <p className={'er-paragraph er-block-' + style}>{group.map(draw)}</p>
               )}
               {illustration?.after && picture(illustration)}
             </Fragment>

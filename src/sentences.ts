@@ -1,11 +1,13 @@
 import type { PDFDocumentProxy } from 'pdfjs-dist'
-import { arrange, isCaption } from './layout.ts'
+import { arrange, bottom, isCaption } from './layout.ts'
 import type { Anchor, Box } from './document.ts'
 
 // Offsets use the same UTF-16 indices as the PDF.js text layer and DOM Range.
 export type Run = { item: number; start: number; end: number }
 export type Sentence = Anchor & {
   illustration?: Box
+  role?: 'title' | 'authors' | 'affiliation'
+  raised?: [number, number][]
   key: string
   group: string
   runs: Run[]
@@ -14,7 +16,7 @@ export type Sentence = Anchor & {
 }
 type Piece = Box & { item: number; text: string }
 type Line = Box & { parts: Piece[]; baseline: number }
-type Block = { lines: Line[]; kind: Sentence['kind'] }
+type Block = { lines: Line[]; kind: Sentence['kind']; role?: Sentence['role'] }
 
 const terminal = /[。！？]+[”’」』）】]*|[.!?]+["”’')\]]*(?=\s|$)/gu
 const abbreviation =
@@ -139,9 +141,60 @@ function blocksOf(lines: Line[]) {
   return blocks
 }
 
+function raised(part: Piece, line: Line) {
+  return (
+    part.h < line.h * 0.83 && part.y + part.h < line.y + line.h * 0.86 && /^[\d,*†‡§‖✉\s]+$/u.test(part.text)
+  )
+}
+
+// Identify the title by contrast with the main text. Finish at the first
+// non-byline block so numbered sections keep their normal heading style.
+function frontMatter(blocks: Block[], lines: Line[]) {
+  const sizes = lines
+    .filter((l) => l.w > 0.22 && l.y > 0.3)
+    .map((l) => l.h)
+    .sort((a, b) => a - b)
+  const body = sizes[Math.floor(sizes.length / 2)]
+  if (!body) return
+  const start = blocks.findIndex(
+    ({ kind, lines: [line] }) =>
+      kind === 'body' && line && line.y < 0.27 && line.h >= body * 1.23 && line.w > 0.24,
+  )
+  if (start < 0) return
+  const title = blocks[start]!
+  const size = title.lines[0]!.h
+  title.role = 'title'
+  let last = title
+  for (const block of blocks.slice(start + 1)) {
+    const line = block.lines[0]!
+    const gap = line.y - bottom(last.lines.at(-1)!)
+    if (line.y > 0.42 || gap > 0.048 || gap < -0.018 || block.kind === 'caption' || block.kind === 'formula')
+      break
+    const text = line.parts
+      .map((p) => p.text)
+      .join('')
+      .trim()
+    if (/^(?:abstract\b|keywords\b|introduction\b|摘要|关键词)/i.test(text) || text.includes('@')) break
+    const marker = line.parts.find((p) => raised(p, line))
+    if (
+      marker === line.parts[0] ||
+      /\b(?:university|institute|department|laboratory|school of)\b/i.test(text)
+    ) {
+      block.role = 'affiliation'
+      block.kind = 'body'
+    } else if (block.kind === 'heading' || last.role === 'affiliation') break
+    else if (marker || (line.h >= body && /,|\band\b/i.test(text) && !/[.!?]$/.test(text)))
+      block.role = 'authors'
+    else if (last.role === 'title' && line.h >= size * 0.94) block.role = 'title'
+    else break
+    last = block
+  }
+}
+
 function split(block: Block, page: number) {
   let text = ''
   const spans: Array<{ part: Piece; pos: number; end: number }> = []
+  const markers: [number, number][] = []
   for (const line of block.lines) {
     let prev: Piece | undefined
     for (const part of line.parts) {
@@ -157,6 +210,7 @@ function split(block: Block, page: number) {
         !(/[\p{Script=Han}]$/u.test(text) && /^\p{Script=Han}/u.test(part.text))
       )
         text += ' '
+      if (block.role && raised(part, line)) markers.push([text.length, text.length + part.text.length])
       spans.push({ part, pos: text.length, end: text.length + part.text.length })
       text += part.text
       prev = part
@@ -185,6 +239,10 @@ function split(block: Block, page: number) {
       key: 'p' + page + 'i' + head.item + 'c' + head.start,
       group,
       kind: block.kind,
+      role: block.role,
+      raised: markers.length
+        ? markers.filter(([a, b]) => a >= left && b <= right).map(([a, b]) => [a - left, b - left])
+        : undefined,
       page,
       runs,
       boxes,
@@ -224,7 +282,10 @@ async function extract(doc: PDFDocumentProxy, page: number) {
       w = Math.min(1 - x, t.width / view.width)
     if (x < 1 && y < 1 && w > 0 && h > 0 && h <= 1) parts.push({ text: t.str, item, x, y, w, h })
   }
-  return arrange(blocksOf(makeLines(parts)).flatMap((block) => split(block, page)))
+  const lines = makeLines(parts)
+  const blocks = blocksOf(lines)
+  if (page === 1) frontMatter(blocks, lines)
+  return arrange(blocks.flatMap((block) => split(block, page)))
 }
 
 // Both pages of a continued sentence resolve to the same translation key.
