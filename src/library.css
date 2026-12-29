@@ -529,6 +529,30 @@
   flex-direction: column;
   container-type: inline-size;
 }
+.er-root .erl-exit {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding-inline: 6px;
+  color: var(--er-muted);
+  font-size: 13px;
+  flex: none;
+}
+.erl-exit + :is(h2, strong) {
+  border-left: 1px solid var(--er-border);
+  padding-left: 11px;
+  white-space: nowrap;
+}
+.erl-nav-head:has(.erl-exit) {
+  gap: 5px;
+  padding: 11px 8px 10px;
+  -webkit-app-region: drag;
+}
+.er-root .er-bar {
+  padding-left: max(8px, var(--dsh-frame-leading-clearance, 0px));
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
 .erl-trigger {
   display: flex;
   align-items: center;

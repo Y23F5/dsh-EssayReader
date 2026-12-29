@@ -8,6 +8,8 @@ import type { Action, Catalog, Work, Version, Receipt } from './libraryApi.ts'
 
 type Shelf = Catalog['libraries'][number]
 type Props = {
+  exit: ReactNode
+  hostExpanded: boolean
   reader?: (navigation: ReactNode) => ReactNode
   current?: string
   back: () => void
@@ -57,6 +59,14 @@ function Icon({ name, size = 16 }: { name: keyof typeof icons; size?: number }) 
     >
       <path d={icons[name]} />
     </svg>
+  )
+}
+export function ReturnToChat({ onClick }: { onClick: () => void }) {
+  return (
+    <button className="erl-exit" aria-label="返回 DSH 对话" title="返回 DSH 对话" onClick={onClick}>
+      <Icon name="back" size={15} />
+      对话
+    </button>
   )
 }
 function activeVersion(w: Work) {
@@ -590,7 +600,17 @@ const titles = {
   delete: '永久删除论文数据',
 }
 
-export function LibraryHome({ catalog, setCatalog, openPaper, reader, current, back, opening }: Props) {
+export function LibraryHome({
+  exit,
+  hostExpanded,
+  catalog,
+  setCatalog,
+  openPaper,
+  reader,
+  current,
+  back,
+  opening,
+}: Props) {
   const [selected, select] = useState('')
   const [origin, setOrigin] = useState('')
   const [query, search] = useState('')
@@ -650,7 +670,7 @@ export function LibraryHome({ catalog, setCatalog, openPaper, reader, current, b
   useEffect(() => {
     if (!catalog.root && catalog.message) fail(catalog.message)
   }, [catalog.root, catalog.message])
-  const rail = useLibraryRail(catalog, !!reader, !!dialog || !!menu || !!dragId)
+  const rail = useLibraryRail(catalog, reading, !!dialog || !!menu || !!dragId, hostExpanded)
   const { lib, setLib, expanded, expand } = rail
   const shelf = catalog.libraries.find((l) => l.id === lib) ?? unfiled
   const work = catalog.works.find((w) => w.id === selected)
@@ -823,6 +843,7 @@ export function LibraryHome({ catalog, setCatalog, openPaper, reader, current, b
   )
   const heading = (
     <header className="er-bar">
+      {exit}
       {!!catalog.root && (
         <button
           className="erl-mobile erl-icon"
@@ -867,16 +888,19 @@ export function LibraryHome({ catalog, setCatalog, openPaper, reader, current, b
     )
 
   const navigation = (
-    <button
-      ref={rail.button}
-      className="erl-trigger"
-      aria-label="文献库"
-      title={rail.fixed ? '收起文献库' : '文献库'}
-      {...rail.trigger}
-    >
-      <Icon name="sidebar" size={17} />
-      文献库
-    </button>
+    <>
+      {!rail.fixed && exit}
+      <button
+        ref={rail.button}
+        className="erl-trigger"
+        aria-label="文献库"
+        title={rail.fixed ? '收起文献库' : '文献库'}
+        {...rail.trigger}
+      >
+        <Icon name="sidebar" size={17} />
+        {!rail.fixed && '文献库'}
+      </button>
+    </>
   )
   return (
     <div
@@ -927,6 +951,7 @@ export function LibraryHome({ catalog, setCatalog, openPaper, reader, current, b
         >
           <nav aria-label="文献库">
             <div className="erl-line erl-nav-head">
+              {rail.fixed && exit}
               <h2 className="erl-grow">文献库</h2>
               {reader && rail.canPin && (
                 <button

@@ -3,7 +3,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { MainPanelId } from '@deepseek-ai/dsh-client-ui-layout/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar/client'
-import { useState, useEffect, useRef, type ReactNode } from 'react'
+import { useState, useEffect, useLayoutEffect, useRef, type ReactNode } from 'react'
 import { installCanvas, Materials, PinLink } from './Canvas.tsx'
 import { installReturn, type Destination } from './return.tsx'
 import { useReading } from './reading.ts'
@@ -16,7 +16,8 @@ import type { Anchor, Mark } from './document.ts'
 import { type Change, type Paper, markParts, update } from './document.ts'
 import { getPaper, save, release } from './pdf.ts'
 import { Pages, type Jump } from './Pages.tsx'
-import { LibraryHome } from './LibraryHome.tsx'
+import { LibraryHome, ReturnToChat } from './LibraryHome.tsx'
+import { readingSidebar } from './readingSidebar.ts'
 import { act, type Catalog } from './libraryApi.ts'
 import libraryStyle from './library.css'
 import { Export } from './Export.tsx'
@@ -62,6 +63,8 @@ export function apply(ctx: Context) {
     current = to.id
     ctx.layout.selectPanel(panel)
   }
+  const sidebar = readingSidebar(ctx.layout)
+  ctx.effect(() => sidebar.stopWaiting, 'Reader navigation')
   const connect = installReturn(ctx, open)
   installCanvas(ctx, open)
   ctx.effect(() => {
@@ -82,6 +85,7 @@ export function apply(ctx: Context) {
     ctx.slots.register({ name: 'main', key: panel }, () => (
       <Library
         ctx={ctx}
+        sidebar={sidebar}
         initial={current}
         destination={target}
         connect={connect}
@@ -96,6 +100,7 @@ export function apply(ctx: Context) {
 
 type Edit = (op: Change) => Promise<void>
 function Library({
+  sidebar,
   initial,
   remember,
   ctx,
@@ -103,11 +108,18 @@ function Library({
   connect,
 }: {
   ctx: Context
+  sidebar: ReturnType<typeof readingSidebar>
   initial: string
   remember: (id: string) => void
   destination?: Destination
   connect: ReturnType<typeof installReturn>
 }) {
+  const root = useRef<HTMLElement>(null)
+  const [hostExpanded, setHostExpanded] = useState(false)
+  useLayoutEffect(() => {
+    if (root.current) return sidebar.attach(root.current, setHostExpanded)
+  }, [sidebar])
+  const exit = <ReturnToChat onClick={() => ctx.layout.selectPanel(null)} />
   const [catalog, setCatalog] = useState<Catalog>()
   const [paper, setPaper] = useState<Paper>()
   const [error, report] = useState('')
@@ -214,7 +226,13 @@ function Library({
     return result
   }
   return (
-    <section className="er-root">
+    <section className="er-root" ref={root}>
+      {!catalog && (
+        <header className="er-bar">
+          {exit}
+          <strong>论文阅读</strong>
+        </header>
+      )}
       {error && (
         <div className="er-error" role="alert">
           {error}
@@ -224,6 +242,8 @@ function Library({
       {catalog && (
         <LibraryHome
           key={catalog.root}
+          exit={exit}
+          hostExpanded={hostExpanded}
           catalog={catalog}
           setCatalog={updateCatalog}
           opening={opening}

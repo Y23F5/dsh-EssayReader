@@ -15,10 +15,10 @@ function load(key: string, catalog: Catalog): Preferences {
         library: p.library === '' || catalog.libraries.some((l) => l.id === p.library) ? p.library : first,
       }
   } catch {}
-  return { pinned: false, width: 286, expanded: [first], library: first }
+  return { pinned: true, width: 286, expanded: [first], library: first }
 }
 
-export function useLibraryRail(catalog: Catalog, reading: boolean, blocked: boolean) {
+export function useLibraryRail(catalog: Catalog, reading: boolean, blocked: boolean, hostExpanded: boolean) {
   const key = 'dsh-essay-reader.tree.' + (catalog.libraries[0]?.id ?? 'setup')
   const [saved] = useState(() => load(key, catalog))
   const [lib, setLib] = useState(saved.library)
@@ -32,7 +32,8 @@ export function useLibraryRail(catalog: Catalog, reading: boolean, blocked: bool
   const sidebar = useRef<HTMLDivElement>(null)
   const button = useRef<HTMLButtonElement>(null)
   const timer = useRef<number>(undefined)
-  const fixed = reading && pinned && space >= 980
+  const canPin = !hostExpanded && space >= 980
+  const fixed = reading && pinned && canPin
   const visible = !reading || fixed || mode !== 'closed'
   const maxWidth = Math.max(220, Math.min(520, space - (fixed ? 760 : 24)))
   const actual = Math.min(width, maxWidth)
@@ -122,7 +123,7 @@ export function useLibraryRail(catalog: Catalog, reading: boolean, blocked: bool
     fixed,
     close,
     actual,
-    canPin: space >= 980,
+    canPin,
     pin: () => {
       pin(!fixed)
       close()
