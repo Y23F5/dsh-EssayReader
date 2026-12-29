@@ -1,0 +1,123 @@
+.er-translate-dialog {
+  width: min(420px, calc(100vw - 32px));
+  max-height: calc(100dvh - 32px);
+  padding: 20px;
+  margin: auto;
+  overflow: auto;
+  box-sizing: border-box;
+  border: 1px solid var(--er-border);
+  border-radius: 16px;
+  background: var(--er-bg);
+  color: var(--er-fg);
+  font: inherit;
+  box-shadow: 0 16px 60px rgb(0 0 0 / 18%);
+}
+.er-translate-dialog[open] {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.er-translate-dialog::backdrop {
+  background: rgb(0 0 0 / 32%);
+}
+.er-translate-dialog header,
+.er-translate-dialog footer,
+.er-translate-checks,
+.er-translate-checks label,
+.er-translate-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.er-translate-dialog header strong {
+  font-size: 17px;
+}
+.er-translate-dialog header button {
+  margin-left: auto;
+  padding-block: 0;
+  font-size: 21px;
+  color: var(--er-muted);
+}
+.er-translate-dialog header span,
+.er-translate-dialog small,
+.er-translate-summary,
+.er-translate-status {
+  color: var(--er-muted);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.er-translate-dialog small {
+  margin-top: -8px;
+}
+.er-scope {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1.5fr 1fr;
+  gap: 3px;
+  background: var(--er-soft);
+  padding: 3px;
+  border-radius: 10px;
+}
+.er-scope button {
+  padding-inline: 3px;
+}
+.er-root .er-scope button[aria-pressed='true'] {
+  color: var(--er-accent);
+  background: var(--er-bg);
+  box-shadow: 0 1px 4px rgb(0 0 0 / 8%);
+}
+.er-translate-dialog .er-range {
+  padding: 0;
+}
+.er-translate-field {
+  display: grid;
+  grid-template-columns: 5em minmax(0, 1fr);
+  align-items: center;
+}
+.er-translate-checks {
+  flex-wrap: wrap;
+  gap: 6px 20px;
+}
+.er-translate-checks input {
+  margin: 0;
+  width: 15px;
+  height: 15px;
+  accent-color: var(--er-accent);
+}
+.er-translate-checks label {
+  cursor: pointer;
+}
+.er-translate-checks label:has(:disabled) {
+  cursor: default;
+  color: var(--er-muted);
+}
+.er-translate-summary {
+  border-top: 1px solid var(--er-border);
+  padding-top: 12px;
+}
+.er-translate-summary strong {
+  color: var(--er-fg);
+}
+.er-translate-dialog footer {
+  justify-content: flex-end;
+}
+.er-translate-status {
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--er-border);
+}
+.er-translate-status span {
+  flex: 1;
+  max-height: 6em;
+  overflow: auto;
+}
+.er-translate-status button {
+  flex: none;
+  color: var(--er-accent);
+  padding: 2px 4px;
+}
+.er-parallel .er-reading-bar {
+  flex-wrap: wrap;
+  gap: 4px 10px;
+}
+.er-parallel .er-reading-bar .er-primary {
+  padding: 4px 10px;
+}

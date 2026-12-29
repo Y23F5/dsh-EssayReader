@@ -1,14 +1,18 @@
-import { useLayoutEffect, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { useLayoutEffect, useEffect, useMemo, useRef, useState } from 'react'
 import type { Context } from '@deepseek-ai/cordis'
 import { paperModel } from './dsh/session.ts'
 import type { PDFDocumentProxy } from 'pdfjs-dist'
 import type { Anchor, Change, Paper, Translation, Mark } from './document.ts'
-import { sentences, sourceOf, type Sentence } from './sentences.ts'
+import { sourceOf, type Sentence } from './sentences.ts'
 import type { Reading } from './reading.ts'
 import type { Line } from './alignment.ts'
+import { TranslateDialog } from './translateDialog.tsx'
+import { batchSize, type Job, type Model } from './translatePlan.ts'
 import { request } from './pdf.ts'
 
-type TranslationBatch = { provider: string; model: string; sentences: Line[] }
+type TranslationBatch = Model & { sentences: Line[] }
+type Dialog = { selection?: Sentence[]; retry?: boolean }
+type Status = { text: string; remaining?: Sentence[]; error?: boolean }
 type Props = {
   ctx: Context
   paper: Paper
@@ -39,39 +43,19 @@ export function Parallel({
 }: Props) {
   const { rows, focus, lock } = reading
   const [bilingual, toggle] = useState(false)
-  const [scope, expand] = useState(false)
+  const [dialog, configure] = useState<Dialog>()
+  const [range, rememberRange] = useState<[number, number]>()
   const [issues, flag] = useState(new Set<string>())
-  const [choice, choose] = useState('')
-  const store = ctx.modelDirectories.catalogState
-  const catalog = useSyncExternalStore(store.subscribe, store.getSnapshot)
-  const models = useMemo(
-    () =>
-      ctx.modelDirectories
-        .pickerGroups(catalog.value?.groups ?? [])
-        .flatMap((g) =>
-          g.models.map((m) => ({
-            id: JSON.stringify([g.id, m.id]),
-            provider: g.id,
-            model: m.id,
-            label: g.name + ' · ' + m.name,
-          })),
-        ),
-    [ctx, catalog.value],
-  )
-  const selectedModel = models.find((m) => m.id === choice)
-  const model = choice ? selectedModel : catalog.value?.default
-  const [status, tell] = useState('')
+  const [status, tell] = useState<Status>()
   const [busy, start] = useState(false)
-  const [until, range] = useState(page)
   const [pending, change] = useState<{ key: string; value: string }>()
   const current = useRef<AbortController>(undefined)
   const list = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => () => current.current?.abort(), [ctx, doc])
   useEffect(() => {
-    void ctx.modelDirectories.readCatalog()
-    return () => current.current?.abort()
-  }, [ctx])
+    if (selected && !current.current) configure({})
+  }, [selected])
   useEffect(() => {
-    range(page)
     if (!focus) list.current?.scrollTo(0, 0)
   }, [doc, page, selected])
   useLayoutEffect(() => {
@@ -88,71 +72,74 @@ export function Parallel({
   const lookup = (s: Sentence) =>
     records.get(s.key)?.source.text === s.text ? records.get(s.key) : undefined
   const content = rows.filter((s) => s.kind !== 'formula')
-  const missing = content.filter((a) => !lookup(a))
-  async function run(items: Sentence[], end = page) {
-    if (busy || !model) return
+  const latest = useRef(records)
+  useLayoutEffect(() => {
+    latest.current = records
+  }, [records])
+
+  async function run({ items, route, auxiliary, label }: Job) {
+    if (current.current || !items.length) return
     const controller = new AbortController()
+    const { signal } = controller
     current.current = controller
-    const attempted = new Set<string>()
+    const saved = new Set<string>()
+    configure(undefined)
     start(true)
+    tell({ text: '正在准备翻译…' })
     try {
-      const { provider, model: id } = choice
-        ? model
-        : ((await paperModel(ctx, paper.sessions[0], controller.signal)) ?? model)
-      for (let n = page; n <= end; n++) {
-        controller.signal.throwIfAborted()
-        if (n !== page)
-          items = (await sentences(doc, n)).filter(
-            (s) => s.kind !== 'formula' && !lookup(s) && !attempted.has(s.key),
-          )
-        for (let i = 0; i < items.length; i += 16) {
-          controller.signal.throwIfAborted()
-          const group = items.slice(i, i + 16)
-          const input = group.map((s) => ({ id: s.key, text: s.text }))
-          tell(
-            '第 ' +
-              group[0]!.page +
-              ' 页 · 正在翻译 ' +
-              (i + 1) +
-              '–' +
-              (i + group.length) +
-              ' / ' +
-              items.length +
-              ' 句',
-          )
-          const response = await request('translate', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ provider, model: id, auxiliary: !choice, sentences: input }),
-            signal: controller.signal,
-          })
-          const batch: TranslationBatch = await response.json()
-          const label =
-            models.find((m) => m.provider === batch.provider && m.model === batch.model)?.label ??
-            batch.provider + ' · ' + batch.model
-          controller.signal.throwIfAborted()
-          const result = new Map(batch.sentences.map((s) => [s.id, s.text]))
-          const values: Translation[] = group.flatMap((a) => {
-            attempted.add(a.key)
-            const text = result.get(a.key)
-            if (!text) return []
-            return [{ key: a.key, source: sourceOf(a), model: label, text, personal: lookup(a)?.personal }]
-          })
-          if (values.length) await edit({ kind: 'translations', values })
-          flag((old) => {
-            const next = new Set(old)
-            for (const a of group) {
-              if (result.has(a.key)) next.delete(a.key)
-              else next.add(a.key)
-            }
-            return next
-          })
-        }
+      const model = auxiliary ? (await paperModel(ctx, paper.sessions[0], signal)) ?? route : route
+      for (let i = 0; i < items.length; i += batchSize) {
+        signal.throwIfAborted()
+        const group = items.slice(i, i + batchSize)
+        const first = group[0]!.page
+        const last = group.at(-1)!.page
+        const pages = first === last ? first : first + '–' + last
+        tell({ text: '第 ' + pages + ' 页 · 正在翻译 ' + (i + 1) + '–' + (i + group.length) + ' / ' + items.length + ' 句' })
+        const response = await request('translate', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            provider: model.provider,
+            model: model.model,
+            reasoningEffort: route.reasoningEffort,
+            auxiliary,
+            sentences: group.map(s => ({ id: s.key, text: s.text })),
+          }),
+          signal,
+        })
+        const batch: TranslationBatch = await response.json()
+        signal.throwIfAborted()
+        const result = new Map(batch.sentences.map(s => [s.id, s.text]))
+        const values: Translation[] = group.flatMap(row => {
+          const text = result.get(row.key)
+          const old = latest.current.get(row.key)
+          if (!text || (old?.personal && old.source.text !== row.text)) return []
+          return [{ key: row.key, source: sourceOf(row), model: label(batch), text, personal: old?.personal }]
+        })
+        if (values.length) await edit({ kind: 'translations', values })
+        for (const value of values) saved.add(value.key)
+        flag(old => {
+          const next = new Set(old)
+          for (const row of group) {
+            if (saved.has(row.key)) next.delete(row.key)
+            else next.add(row.key)
+          }
+          return next
+        })
+        if (!values.length) break
       }
-      tell('')
+      const remaining = items.filter(row => !saved.has(row.key))
+      const text = '已保存 ' + saved.size + ' 句' + (remaining.length ? ' · ' + remaining.length + ' 句待核对或未译' : '')
+      tell({ text, remaining })
     } catch (e) {
-      tell(controller.signal.aborted ? '已停止，已译句子已保存' : String(e))
+      const reason = signal.aborted ? '已停止' : e instanceof Error ? e.message : String(e)
+      tell({
+        text: reason + ' · 已保存 ' + saved.size + ' / ' + items.length + ' 句',
+        remaining: items.filter(row => !saved.has(row.key)),
+        error: !signal.aborted,
+      })
     } finally {
+      current.current = undefined
       start(false)
     }
   }
@@ -164,7 +151,7 @@ export function Parallel({
   const active = rows.find((s) => s.key === lock?.row.key)
   const mark = active && marked.get(active.key)
   const value = active && lookup(active)
-  const done = content.length - missing.length
+  const done = content.filter(row => lookup(row)).length
   const groups: Sentence[][] = []
   for (const row of rows) {
     const group = groups.at(-1)
@@ -237,74 +224,31 @@ export function Parallel({
   }
   return (
     <aside className="er-aside er-parallel" aria-label="双语对照">
-      <div className="er-row er-translator">
-        <select aria-label="翻译模型" disabled={busy} value={choice} onChange={(e) => choose(e.target.value)}>
-          <option value="">跟随 DSH · 论文逐句翻译</option>
-          {choice && !selectedModel && (
-            <option value={choice} disabled>
-              所选模型不可用
-            </option>
-          )}
-          {models.map((m) => (
-            <option key={m.id} value={m.id}>
-              {m.label}
-            </option>
-          ))}
-        </select>
+      {dialog && (
+        <TranslateDialog
+          ctx={ctx}
+          doc={doc}
+          page={page}
+          records={records}
+          selection={dialog.selection ?? (selected ? content : active && number ? [active] : [])}
+          selectFirst={!!dialog.selection || !!selected}
+          retry={!!dialog.retry}
+          loading={!dialog.selection && reading.loading}
+          error={dialog.selection ? '' : reading.error}
+          range={range}
+          rememberRange={rememberRange}
+          close={() => configure(undefined)}
+          run={job => void run(job)}
+        />
+      )}
+      <div className="er-reading-bar">
         {busy ? (
           <button onClick={() => current.current?.abort()}>停止</button>
         ) : (
-          <button
-            disabled={!model || !content.length || reading.loading}
-            className="er-primary"
-            onClick={() => void run(missing.length ? missing : content)}
-          >
-            {done === 0 ? '翻译' : missing.length ? '继续翻译' : '重译'}
-            {selected ? '选句' : '本页'}
+          <button className="er-primary" disabled={!!pending} onClick={() => configure({})}>
+            翻译
           </button>
         )}
-        {!selected && (
-          <button
-            title="翻译页码范围"
-            aria-label="翻译页码范围"
-            aria-expanded={scope}
-            onClick={() => expand((v) => !v)}
-          >
-            ⌄
-          </button>
-        )}
-      </div>
-      {scope && !selected && (
-        <div className="er-range">
-          第 {page} 页至{' '}
-          <input
-            key={page}
-            aria-label="翻译结束页"
-            type="number"
-            min={page}
-            max={paper.pages}
-            disabled={busy}
-            defaultValue={until}
-            onChange={(e) =>
-              range(Math.min(paper.pages, Math.max(page, Math.floor(Number(e.target.value)) || page)))
-            }
-            onBlur={(e) => {
-              e.target.value = String(until)
-            }}
-          />{' '}
-          页
-          <button
-            disabled={!model || busy || until <= page}
-            onClick={() => {
-              expand(false)
-              void run(missing, until)
-            }}
-          >
-            翻译未译句子
-          </button>
-        </div>
-      )}
-      <div className="er-reading-bar">
         {selected ? <button onClick={whole}>‹ 回到整页</button> : <span>第 {page} 页</span>}
         <span>
           {done} / {content.length} 句
@@ -313,22 +257,22 @@ export function Parallel({
           逐句附原文
         </button>
       </div>
-      {catalog.status === 'error' && (
-        <div className="er-hint">
-          {catalog.error}{' '}
-          <button onClick={() => void ctx.modelDirectories.refreshCatalog()}>重新读取模型</button>
-        </div>
-      )}
-      {catalog.status === 'ready' && !models.length && <div className="er-hint">请在 DSH 中配置可用模型</div>}
-      {!!(status || reading.error) && (
-        <div className="er-hint" role="status">
-          {status || reading.error}
+      {reading.error && <div className="er-hint" role="alert">{reading.error}</div>}
+      {status && (
+        <div className="er-translate-status" role={status.error ? 'alert' : 'status'}>
+          <span>{status.text}</span>
+          {!!status.remaining?.length && (
+            <button disabled={busy || !!pending} onClick={() => configure({ selection: status.remaining, retry: true })}>
+              继续翻译
+            </button>
+          )}
+          {!busy && <button aria-label="关闭翻译提示" onClick={() => tell(undefined)}>×</button>}
         </div>
       )}
       {!!failed.length && (
         <div className="er-review">
           {failed.length} 句的编号或数字需要核对{' '}
-          <button disabled={busy || !model} onClick={() => void run(failed)}>
+          <button disabled={busy || !!pending} onClick={() => configure({ selection: failed, retry: true })}>
             重译这些句子
           </button>
         </div>
@@ -357,7 +301,7 @@ export function Parallel({
                 ›
               </button>
               {active.kind !== 'formula' && (
-                <button disabled={busy || !model} onClick={() => void run([active])}>
+                <button disabled={busy || !!pending} onClick={() => configure({ selection: [active], retry: !!value })}>
                   {value ? '重译' : '翻译'}
                 </button>
               )}

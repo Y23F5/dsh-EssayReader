@@ -14,6 +14,7 @@ import { type Change, type Paper, update } from './document.ts'
 import { list, importPDF, save, release } from './pdf.ts'
 import { Pages, type Jump } from './Pages.tsx'
 import css from './reader.css'
+import translationStyle from './translate.css'
 
 export const name = 'essayReader'
 export const inject = [
@@ -52,7 +53,7 @@ export function apply(ctx: Context) {
   })
   ctx.effect(() => {
     const style = document.createElement('style')
-    style.textContent = css
+    style.textContent = css + translationStyle
     document.head.append(style)
     return () => {
       style.remove()

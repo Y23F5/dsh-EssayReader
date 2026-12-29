@@ -9,6 +9,7 @@ const spec = z.object({
   auxiliary: z.boolean(),
   provider: z.string().min(1),
   model: z.string().min(1),
+  reasoningEffort: z.string().min(1).optional(),
   sentences: z.array(line).min(1).max(24),
 })
 const system =
@@ -33,16 +34,20 @@ export function translate(ctx: Context) {
         async fetch(req) {
           const input = spec.safeParse(await req.json().catch(() => null))
           if (!input.success) return new Response(null, { status: 400 })
-          const { provider, model, sentences } = input.data
+          const { provider, model, reasoningEffort, sentences, auxiliary } = input.data
+          if (auxiliary && reasoningEffort) return new Response(null, { status: 400 })
           const signal = AbortSignal.any([req.signal, shutdown.signal, AbortSignal.timeout(180000)])
           try {
-            const selected = input.data.auxiliary
-              ? await translation.resolve({ provider, model }, signal)
-              : undefined
+            const selected = auxiliary ? await translation.resolve({ provider, model }, signal) : undefined
             const call = await scope.llm.prepareCall(
               selected?.route ?? { provider, model },
               signal,
-              selected?.configure,
+              selected?.configure ?? ((controls, info) => {
+                if (!reasoningEffort) return controls
+                const level = info.reasoning?.efforts.find((e) => e.id === reasoningEffort)
+                if (!level) throw new UnsupportedEffort()
+                return { ...controls, reasoningEffort: level.id }
+              }),
             )
             const parts = new Map<number, string>()
             for await (const e of call.stream({
@@ -53,6 +58,8 @@ export function translate(ctx: Context) {
             })) {
               if (e.type === 'text-delta') parts.set(e.index, (parts.get(e.index) ?? '') + e.text)
               if (e.type === 'block-end' && e.block.type === 'text') parts.set(e.index, e.block.text)
+              if (e.type === 'finish' && (e.reason.kind === 'error' || e.reason.kind === 'aborted'))
+                return new Response(null, { status: signal.aborted ? 408 : 502 })
               if (e.type === 'finish' && e.reason.kind === 'stop') {
                 const value = Array.from(parts.values())
                   .join('')
@@ -63,12 +70,15 @@ export function translate(ctx: Context) {
                   return Response.json({
                     provider: call.config.provider,
                     model: call.config.model,
+                    reasoningEffort: call.config.reasoningEffort,
                     sentences: align(sentences, result.data.sentences),
                   })
               }
             }
           } catch (e) {
             if (signal.aborted) return new Response(null, { status: 408 })
+            if (e instanceof UnsupportedEffort || (e as { code?: string })?.code === 'UNSUPPORTED_REASONING_EFFORT')
+              return new Response(null, { status: 409 })
             if (!(e instanceof SyntaxError)) return new Response(null, { status: 502 })
           }
           return new Response(null, { status: 422 })
@@ -81,3 +91,5 @@ export function translate(ctx: Context) {
     }, 'Paper translations')
   })
 }
+
+class UnsupportedEffort extends Error {}

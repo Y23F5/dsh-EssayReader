@@ -247,7 +247,7 @@ export async function sentences(doc: PDFDocumentProxy, page: number) {
     const left = (await single(doc, page - 1)).at(-1)
     if (left) rows[0] = joinPages(left, first, first)
   }
-  if (last && last !== first && page < doc.numPages && !/[.!?。！？:]$/.test(last.text)) {
+  if (last && !rows.at(-1)?.other && page < doc.numPages && !/[.!?。！？:]$/.test(last.text)) {
     const next = (await single(doc, page + 1))[0]
     if (next) rows[rows.length - 1] = joinPages(last, next, last)
   }
