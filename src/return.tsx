@@ -56,8 +56,12 @@ export function installReturn(ctx: Context, open: (dest: Destination) => void) {
       <LinkBack session={sessionId} turn={turn.turn} />
     )),
   )
-  void links()
-    .then((papers) => papers.forEach((p) => p.sessions.forEach((id) => connect(id, p))))
-    .catch(() => {})
-  return connect
+  async function refresh() {
+    const index = await links()
+    sessions.clear()
+    for (const p of index) for (const id of p.sessions) sessions.set(id, { id: p.id, title: p.title })
+    watches.forEach((notify) => notify())
+  }
+  void refresh().catch(() => {})
+  return Object.assign(connect, { refresh })
 }

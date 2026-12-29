@@ -11,8 +11,11 @@ import { Discussion, useReferences } from './Discussion.tsx'
 import { MarkEditor, Notes } from './Notes.tsx'
 import type { Anchor, Mark } from './document.ts'
 import { type Change, type Paper, update } from './document.ts'
-import { list, importPDF, save, release } from './pdf.ts'
+import { getPaper, save, release } from './pdf.ts'
 import { Pages, type Jump } from './Pages.tsx'
+import { LibraryHome } from './LibraryHome.tsx'
+import { act, type Catalog } from './libraryApi.ts'
+import libraryStyle from './library.css'
 import css from './reader.css'
 import translationStyle from './translate.css'
 
@@ -53,7 +56,7 @@ export function apply(ctx: Context) {
   })
   ctx.effect(() => {
     const style = document.createElement('style')
-    style.textContent = css + translationStyle
+    style.textContent = css + translationStyle + libraryStyle
     document.head.append(style)
     return () => {
       style.remove()
@@ -95,25 +98,66 @@ function Library({
   destination?: Destination
   connect: ReturnType<typeof installReturn>
 }) {
-  const [papers, set] = useState<Paper[]>()
-  const [id, choose] = useState(initial)
-  const [filter, search] = useState('')
+  const [catalog, setCatalog] = useState<Catalog>()
+  const [paper, setPaper] = useState<Paper>()
   const [error, report] = useState('')
-  const [progress, setProgress] = useState('')
-  const input = useRef<HTMLInputElement>(null)
+  const [opening, wait] = useState(false)
   const queue = useRef(Promise.resolve())
+  const prior = useRef('')
+  function updateCatalog(next: Catalog) {
+    setCatalog(next)
+    void connect.refresh().catch((e) => report(String(e)))
+  }
   useEffect(() => {
-    list()
-      .then(set)
-      .catch((e) => report(String(e)))
+    let active = true
+    async function restore() {
+      const index = await act({ kind: 'status' })
+      if (!active) return
+      setCatalog(index)
+      if (initial && index.works.some((w) => w.versions.some((v) => v.id === initial)))
+        await openPaper(initial, () => active)
+      else if (initial) remember('')
+    }
+    void restore().catch((e) => {
+      if (active) report(String(e))
+    })
+    return () => {
+      active = false
+    }
   }, [])
-  const paper = papers?.find((p) => p.id === id)
   useEffect(() => {
-    if (paper && destination?.id === paper.id) remember(paper.id)
-  }, [paper?.id, destination])
-  function select(value: string) {
-    remember(value)
-    choose(value)
+    if (prior.current && !paper) {
+      let active = true
+      void queue.current
+        .then(() => act({ kind: 'status' }))
+        .then((next) => {
+          if (active) updateCatalog(next)
+        })
+        .catch((e) => report(String(e)))
+      prior.current = ''
+      return () => {
+        active = false
+      }
+    }
+    prior.current = paper?.id ?? ''
+  }, [paper?.id])
+  async function openPaper(id: string, active = () => true) {
+    wait(true)
+    report('')
+    try {
+      await queue.current
+      const next = await act({ kind: 'version', version: id })
+      const doc = await getPaper(id)
+      if (active()) {
+        setCatalog(next)
+        setPaper(doc)
+        remember(id)
+      }
+    } catch (e) {
+      if (active()) report(String(e))
+    } finally {
+      if (active()) wait(false)
+    }
   }
   function edit(change: Change) {
     if (!paper) return Promise.resolve()
@@ -123,119 +167,41 @@ function Library({
       if (change.kind === 'thread') connect(change.session, paper)
       if (change.kind === 'title')
         paper.sessions.forEach((session) => connect(session, { ...paper, title: change.title }))
-      set((old) => old?.map((p) => (p.id === id ? { ...update(p, change), touched: Date.now() } : p)))
+      setPaper((old) => (old?.id === id ? { ...update(old, change), touched: Date.now() } : old))
     })
     queue.current = result.catch((e) => report(String(e)))
     return result
   }
-  async function add(files: File[]) {
-    if (!files.length || progress) return
-    const errors: string[] = []
-    for (const file of files) {
-      setProgress(file.name)
-      try {
-        const doc = await importPDF(file)
-        set((old) => [doc, ...(old ?? []).filter((p) => p.id !== doc.id)])
-        if (files.length === 1) select(doc.id)
-      } catch (e) {
-        errors.push(file.name + ' · ' + String(e))
-      }
-    }
-    setProgress('')
-    report(errors.join(' · '))
-  }
-  const items = papers
-    ?.filter((p) => (p.title + ' ' + p.author).toLowerCase().includes(filter.trim().toLowerCase()))
-    .sort((a, b) => b.touched - a.touched)
   return (
-    <section
-      className="er-root"
-      onDragOver={(e) => e.preventDefault()}
-      onDrop={(e) => {
-        e.preventDefault()
-        if (!paper && papers) void add([...e.dataTransfer.files])
-      }}
-    >
+    <section className="er-root">
       {error && (
         <div className="er-error" role="alert">
           {error}
           <button onClick={() => report('')}>关闭</button>
         </div>
       )}
-      {paper ? (
+      {catalog && (
+        <div style={{ display: paper ? 'none' : 'contents' }} inert={opening || !!paper}>
+          <LibraryHome
+            key={catalog.root}
+            catalog={catalog}
+            setCatalog={updateCatalog}
+            openPaper={(id) => void openPaper(id)}
+          />
+        </div>
+      )}
+      {paper && (
         <Reader
           ctx={ctx}
-          key={id}
+          key={paper.id}
           destination={destination}
           paper={paper}
           edit={edit}
-          back={() => select('')}
+          back={() => {
+            remember('')
+            setPaper(undefined)
+          }}
         />
-      ) : (
-        <>
-          <header className="er-bar">
-            <strong>论文阅读</strong>
-            <input
-              className="er-search"
-              type="search"
-              aria-label="搜索论文"
-              placeholder="搜索标题或作者"
-              value={filter}
-              onChange={(e) => search(e.target.value)}
-            />
-            <input
-              hidden
-              ref={input}
-              type="file"
-              multiple
-              accept=".pdf,application/pdf"
-              onChange={(e) => {
-                void add([...e.target.files!])
-                e.target.value = ''
-              }}
-            />
-            <button
-              className="er-primary"
-              disabled={!!progress || !papers}
-              onClick={() => input.current?.click()}
-            >
-              ＋ 导入 PDF
-            </button>
-          </header>
-          {progress && <div className="er-progress">正在导入 {progress}</div>}
-          <div className="er-library">
-            {!papers ? (
-              '正在读取…'
-            ) : !papers.length ? (
-              <div className="er-empty">
-                <Book size={40} />
-                <h2>把论文拖到这里</h2>
-                <span>也可以从本机选择一份或多份 PDF</span>
-                <button disabled={!!progress} onClick={() => input.current?.click()}>
-                  选择文件
-                </button>
-              </div>
-            ) : !items?.length ? (
-              '未找到相关论文'
-            ) : (
-              <>
-                <div className="er-label">文献库 · {items.length} 篇</div>
-                {items.map((p) => (
-                  <button key={p.id} className="er-entry" onClick={() => select(p.id)}>
-                    <Book size={23} />
-                    <div>
-                      <strong>{p.title}</strong>
-                      <small>
-                        {p.author || 'PDF'}　·　{p.pages} 页
-                      </small>
-                    </div>
-                    <span>第 {p.place.page} 页</span>
-                  </button>
-                ))}
-              </>
-            )}
-          </div>
-        </>
       )}
     </section>
   )

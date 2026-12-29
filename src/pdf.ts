@@ -21,7 +21,8 @@ export async function request(path: string, init: RequestInit = {}) {
   }
   return res
 }
-export const list = async (): Promise<Paper[]> => (await request('papers')).json()
+export const getPaper = async (id: string): Promise<Paper> =>
+  (await request('papers?id=' + encodeURIComponent(id))).json()
 export const links = async (): Promise<Pick<Paper, 'id' | 'title' | 'sessions'>[]> =>
   (await request('links')).json()
 export async function save(id: string, change: Change) {
@@ -50,7 +51,7 @@ export function release() {
   if (GlobalWorkerOptions.workerSrc?.startsWith('blob:')) URL.revokeObjectURL(GlobalWorkerOptions.workerSrc)
   worker = undefined
 }
-async function parse(data: ArrayBuffer) {
+export async function parse(data: ArrayBuffer) {
   await (worker ??= prepare().catch((e) => {
     worker = undefined
     throw e
@@ -61,26 +62,6 @@ async function parse(data: ArrayBuffer) {
   } catch (e) {
     await task.destroy()
     throw e
-  }
-}
-export async function importPDF(file: File) {
-  const pdf = await parse(await file.arrayBuffer())
-  try {
-    const meta = (await pdf.getMetadata()).info as { Title?: string; Author?: string }
-    const title = meta.Title?.trim() || file.name.replace(/\.pdf$/i, '')
-    const q = new URLSearchParams({
-      title: title.slice(0, 512),
-      author: meta.Author?.slice(0, 2048) || '',
-      pages: String(pdf.numPages),
-    })
-    const res = await request('pdf?' + q, {
-      method: 'POST',
-      body: await file.arrayBuffer(),
-      headers: { 'Content-Type': 'application/pdf' },
-    })
-    return (await res.json()) as Paper
-  } finally {
-    await pdf.destroy()
   }
 }
 export async function openPDF(id: string) {
