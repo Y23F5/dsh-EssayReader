@@ -118,9 +118,19 @@ export function writeRecords(root: string, paper: Paper, mode: 'all' | 'note' | 
       JSON.stringify({ id: paper.id, title: paper.title, sentences: paper.translations }, null, 2) + '\n',
     )
 }
-export function removeRecords(root: string, id: string) {
+function recordFiles(root: string, id: string) {
   if (!/^[a-f0-9]{64}$/.test(id)) throw Error('版本编号无效')
-  if (!existsSync(join(root, 'Papers', id))) return
+  if (!existsSync(join(root, 'Papers', id))) return []
   const folder = localFolder(localFolder(root, 'Papers', false), id, false)
-  for (const name of ['笔记.md', 'translation.json']) rmSync(join(folder, name), { force: true })
+  return ['笔记.md', 'translation.json'].map((name) => join(folder, name)).filter((path) => existsSync(path))
+}
+export function recordState(root: string, id: string) {
+  return recordFiles(root, id).map((file) => {
+    const stat = lstatSync(file)
+    if (!stat.isFile()) throw Error('请检查论文笔记及翻译文件类型')
+    return [file, stat.size, stat.mtimeMs, stat.ctimeMs]
+  })
+}
+export function removeRecords(root: string, id: string) {
+  for (const file of recordFiles(root, id)) rmSync(file, { force: true })
 }

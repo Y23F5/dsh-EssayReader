@@ -12,6 +12,7 @@ import {
   walk,
   writeRecords,
   removeRecords,
+  recordState,
 } from './catalogFiles.ts'
 import { update, type Paper, type Change } from './document.ts'
 import type { Catalog, Work, Receipt, Action, Metadata, Listing } from './libraryTypes.ts'
@@ -64,6 +65,8 @@ export class LibraryStore {
   private jobs = new Map<string, ImportJob>()
   constructor(folder: string, name?: string) {
     this.root = directory(folder, name !== undefined)
+    if (name === undefined && !existsSync(join(this.root, '.essay-reader')))
+      throw Error('请选择包含 .essay-reader 的资料库目录。普通 PDF 文件夹可添加为来源目录。')
     const dir = localFolder(this.root, '.essay-reader', name !== undefined)
     const path = join(dir, 'library.sqlite')
     if (name !== undefined && existsSync(path)) throw Error('这里已有资料库，请使用「打开已有资料库」')
@@ -226,8 +229,10 @@ export class LibraryStore {
       for (const m of metas) {
         const title = normal(m.title),
           sample = normal(m.sample ?? '')
+        const author = normal(m.author)
         const keys = [
           title.length >= 5 ? 't' + title : '',
+          author && title.length >= 24 ? 'a' + author + '|' + title.slice(0, 24) : '',
           sample.length > 380 ? 's' + sample.slice(100, 380) : '',
         ]
         for (const key of keys.filter(Boolean)) {
@@ -462,8 +467,9 @@ export class LibraryStore {
       work,
     ).map((x) => x.name as string)
     const versions = this.all('SELECT id,body FROM versions WHERE work=? ORDER BY id', work)
+    const records = versions.map((v) => recordState(this.root, v.id))
     const state = createHash('sha256')
-      .update(JSON.stringify([title, libraries, versions]))
+      .update(JSON.stringify([title, libraries, versions, records]))
       .digest('hex')
     const data = versions.map((row) => JSON.parse(row.body) as Paper)
     const receipt = {
