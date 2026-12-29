@@ -1,48 +1,33 @@
 import type { PDFDocumentProxy } from 'pdfjs-dist'
 import { RegionPreview, renderClip } from './RegionPreview.tsx'
 import { paragraphs } from './paragraphs.ts'
-import { useState, useRef } from 'react'
+import { useState, useRef, useSyncExternalStore } from 'react'
 import type { Context } from '@deepseek-ai/cordis'
+import type { QuestionDraft } from './questionDraft.ts'
 import type { Paper, Source, Anchor, Change, Mark } from './document.ts'
 import { ReaderChat } from './dsh/index.tsx'
 
-export function useReferences(paper: Paper, show: () => void, edit: (change: Change) => Promise<void>) {
-  const [items, set] = useState<Source[]>([])
-  const [pending, setPending] = useState(new Map<string, { id: string; note: string; sources: string[] }>())
+export function useReferences(
+  draft: QuestionDraft,
+  paper: Paper,
+  show: () => void,
+  edit: (change: Change) => Promise<void>,
+) {
+  const current = useSyncExternalStore(draft.subscribe, draft.snapshot)
+  const { items, pending, text } = current
   const [reveal, jump] = useState<{ session: string; turn: number }>()
-  const [draft, fill] = useState<{ key: string; text: string }>()
+  const [focusKey, focus] = useState(0)
   function add(anchors: Anchor[], mark?: Mark) {
-    const next = [...items]
-    let serial = Math.max(0, ...paper.sources.concat(items).map((s) => Number(s.id.slice(1))))
-    const sources: string[] = []
-    for (const { page, text, boxes, image } of anchors) {
-      const same = (s: Source) =>
-        s.page === page && s.text === text && JSON.stringify(s.boxes) === JSON.stringify(boxes)
-      const entry = next.find(same) ??
-        paper.sources.find(same) ?? { id: 'R' + ++serial, page, text, boxes, image }
-      if (!next.includes(entry)) next.push(entry)
-      sources.push(entry.id)
-    }
-    set(next)
-    if (mark?.question) {
-      setPending((old) => new Map(old).set(mark.id, { id: mark.id, note: mark.note, sources }))
-    }
-    fill({ key: crypto.randomUUID(), text: mark?.note ?? '' })
+    draft.add(paper.sources, anchors, mark)
+    focus(value => value + 1)
     show()
   }
-  function drop(id: string) {
-    set((list) => list.filter((s) => s.id !== id))
-    setPending((old) => new Map([...old].filter(([, m]) => !m.sources.includes(id))))
-  }
   function sent() {
-    if (pending.size) {
+    if (pending.size)
       void edit({ kind: 'asked', items: [...pending.values()].map(({ id, note }) => ({ id, note })) })
-      setPending((old) => new Map([...old].filter(([id, m]) => pending.get(id) !== m)))
-    }
-    set((list) => list.filter((s) => !items.includes(s)))
-    fill(undefined)
+    draft.sent(current)
   }
-  return { items, add, draft, reveal, jump, drop, sent }
+  return { items, text, editText: draft.edit, add, focusKey, reveal, jump, drop: draft.drop, sent }
 }
 
 function CitePages({
@@ -184,7 +169,9 @@ export function Discussion({
         sessionIds={paper.sessions}
         onSession={(session) => edit({ kind: 'thread', session })}
         references={refs.items.map(({ id, text, page }) => ({ id, label: '第 ' + page + ' 页', text }))}
-        draft={refs.draft}
+        question={refs.text}
+        editQuestion={refs.editText}
+        focusKey={refs.focusKey}
         prepare={async () => {
           const images = []
           for (const item of refs.items)

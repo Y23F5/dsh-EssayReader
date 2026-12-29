@@ -19,7 +19,9 @@ export interface ReaderChatProps {
   onSent: (sessionId: string) => void
   onCite: (refId: string) => void
   onPin: (session: string, turn: number, text: string, refIds: string[]) => void
-  draft?: { key: string; text: string }
+  question: string
+  editQuestion: (value: string) => void
+  focusKey: number
 }
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e))
@@ -35,7 +37,9 @@ export function ReaderChat({
   onSent,
   onCite,
   onPin,
-  draft,
+  question,
+  editQuestion,
+  focusKey,
   reveal,
 }: ReaderChatProps) {
   const id = sessionId as SessionId | undefined
@@ -46,14 +50,12 @@ export function ReaderChat({
   const needsAction = !!id && pending.has(id)
   const [retry, refresh] = useState(0)
   const history = useHistory(ctx, id, retry)
-  const [question, edit] = useState('')
   const [error, report] = useState('')
   const [busy, setBusy] = useState<'new' | 'send' | 'stop'>()
   const [choose, setChoose] = useState<string>()
   const field = useRef<HTMLTextAreaElement>(null)
   const scroll = useRef<HTMLDivElement>(null)
   const atBottom = useRef(true)
-  const lastDraft = useRef<string | undefined>(undefined)
   const request = useRef<AbortController | null>(null)
   const ids = useMemo(
     () => new Set(history.turns.flatMap((turn) => turn.refs.map((ref) => ref.id))),
@@ -65,13 +67,8 @@ export function ReaderChat({
   const canSend = !!question.trim() && !blocked && (!id || !!history.session)
 
   useLayoutEffect(() => {
-    if (!draft || lastDraft.current === draft.key) return
-    lastDraft.current = draft.key
-    edit((previous) =>
-      previous.trim() && draft.text ? previous + '\n' + draft.text : previous || draft.text,
-    )
-    field.current?.focus()
-  }, [draft])
+    if (focusKey) field.current?.focus()
+  }, [focusKey])
 
   useLayoutEffect(() => {
     atBottom.current = true
@@ -123,7 +120,6 @@ export function ReaderChat({
       atBottom.current = true
       const images = await prepare()
       await send(ctx, next, buildPrompt(question, title, references), controller.signal, images)
-      edit((value) => (value === question ? '' : value))
       onSent(next)
     } catch (e) {
       if (!controller.signal.aborted)
@@ -274,7 +270,7 @@ export function ReaderChat({
           rows={3}
           aria-label="输入问题"
           value={question}
-          onChange={(e) => edit(e.target.value)}
+          onChange={(e) => editQuestion(e.target.value)}
           placeholder={references.length ? '想了解引文中的哪一部分？' : '输入问题，Shift + Enter 换行'}
           onKeyDown={(e) => {
             if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && e.keyCode !== 229) {

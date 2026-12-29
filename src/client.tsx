@@ -17,6 +17,7 @@ import { type Change, type Paper, markParts, update } from './document.ts'
 import { getPaper, save, release } from './pdf.ts'
 import { Pages, type Jump } from './Pages.tsx'
 import { LibraryHome, ReturnToChat } from './LibraryHome.tsx'
+import { QuestionDrafts, type QuestionDraft } from './questionDraft.ts'
 import { readingSidebar } from './readingSidebar.ts'
 import { act, type Catalog } from './libraryApi.ts'
 import libraryStyle from './library.css'
@@ -63,6 +64,7 @@ export function apply(ctx: Context) {
     current = to.id
     ctx.layout.selectPanel(panel)
   }
+  const drafts = new QuestionDrafts()
   const sidebar = readingSidebar(ctx.layout)
   ctx.effect(() => sidebar.stopWaiting, 'Reader navigation')
   const connect = installReturn(ctx, open)
@@ -86,6 +88,7 @@ export function apply(ctx: Context) {
       <Library
         ctx={ctx}
         sidebar={sidebar}
+        drafts={drafts}
         initial={current}
         destination={target}
         connect={connect}
@@ -101,6 +104,7 @@ export function apply(ctx: Context) {
 type Edit = (op: Change) => Promise<void>
 function Library({
   sidebar,
+  drafts,
   initial,
   remember,
   ctx,
@@ -109,6 +113,7 @@ function Library({
 }: {
   ctx: Context
   sidebar: ReturnType<typeof readingSidebar>
+  drafts: QuestionDrafts
   initial: string
   remember: (id: string) => void
   destination?: Destination
@@ -256,6 +261,7 @@ function Library({
                   <Reader
                     ctx={ctx}
                     key={paper.id}
+                    draft={drafts.forPaper(catalog.root, paper.id)}
                     destination={destination}
                     paper={paper}
                     edit={edit}
@@ -272,6 +278,7 @@ function Library({
 
 function Reader({
   paper,
+  draft,
   edit,
   navigation,
   ctx,
@@ -280,6 +287,7 @@ function Reader({
   destination?: Destination
   ctx: Context
   paper: Paper
+  draft: QuestionDraft
   edit: Edit
   navigation: ReactNode
 }) {
@@ -289,10 +297,14 @@ function Reader({
   const [jump, go] = useState<Jump>()
   const [zoom, scale] = useState(paper.place.zoom)
   const [title, rename] = useState<string>()
-  const [side, panel] = useState<'notes' | 'chat' | 'parallel' | undefined>('parallel')
+  const [side, panel] = useState<'notes' | 'chat' | 'parallel' | undefined>(() => {
+    const { text, items } = draft.snapshot()
+    return text || items.length ? 'chat' : 'parallel'
+  })
   const [segment, target] = useState<Anchor[]>()
   const reading = useReading(doc, side === 'parallel' && !crop, page, segment)
   const refs = useReferences(
+    draft,
     paper,
     () => {
       panel('chat')
