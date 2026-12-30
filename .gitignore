@@ -5,3 +5,10 @@ output/
 *.tsbuildinfo
 .env*
 *.log
+*.zip
+*.tar
+*.7z
+*.exe
+*.dll
+*.msi
+*.pdb

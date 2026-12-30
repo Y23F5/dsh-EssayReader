@@ -1,0 +1,33 @@
+name: Check plugin package
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm test
+      - name: Build and inspect package on the runner
+        shell: pwsh
+        run: |
+          npm pack --json --pack-destination "$env:RUNNER_TEMP"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $pkg = Get-Content package.json -Raw | ConvertFrom-Json
+          $file = Join-Path $env:RUNNER_TEMP "$($pkg.name)-$($pkg.version).tgz"
+          $entries = tar.exe -tf $file
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          foreach ($item in 'LICENSE','README.md','media/overview.svg','package.json','cordis.patch.yml','dist/host.js','dist/client.js') {
+            if ($entries -cnotcontains "package/$item") { throw "Missing file $item" }
+          }
+          if ($entries -notmatch '^package/(LICENSE|README\.md|media/overview\.svg|package\.json|cordis\.patch\.yml|dist/.+)$') { throw 'Unexpected path in package' }
+          if ($entries -match '(^|/)(\.env[^/]*|\.git|\.dsh|output|node_modules)/|\.(map|pdb|exe|tgz|log|dll)$') { throw 'Unexpected files in plugin package' }
+          Get-FileHash -LiteralPath $file -Algorithm SHA256 | Select-Object Hash

@@ -4,7 +4,7 @@
   "private": true,
   "displayName": "论文阅读",
   "description": "在 DeepSeek Harness 中逐句对照论文原文和中文译文，同步高亮、批注和提问",
-  "license": "UNLICENSED",
+  "license": "MIT",
   "engines": {
     "dsh": ">=0.4.0-rc.1 <0.5.0-0"
   },
@@ -17,6 +17,7 @@
     "./cordis.patch.yml": "./cordis.patch.yml"
   },
   "files": [
+    "media/overview.svg",
     "dist",
     "cordis.patch.yml"
   ],
@@ -44,7 +45,7 @@
   },
   "scripts": {
     "build": "tsc --noEmit && tsc -p tsconfig.host.json --noEmit && node scripts/build.mjs",
-    "prepack": "npm run build",
+    "prepack": "node scripts/check-release.mjs && npm run build",
     "test": "node --test tests/*.mjs"
   },
   "devDependencies": {
