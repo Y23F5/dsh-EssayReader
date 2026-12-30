@@ -1,7 +1,33 @@
 {
   "name": "dsh-essay-reader",
   "version": "0.4.6",
-  "private": true,
+  "author": "Y23F5",
+  "homepage": "https://github.com/Y23F5/dsh-EssayReader#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Y23F5/dsh-EssayReader.git"
+  },
+  "bugs": {
+    "url": "https://github.com/Y23F5/dsh-EssayReader/issues"
+  },
+  "keywords": [
+    "dsh-plugin",
+    "deepseek-harness",
+    "dsh",
+    "pdf-reader",
+    "bilingual",
+    "translation",
+    "research-papers",
+    "annotation",
+    "academic-reading",
+    "论文阅读",
+    "PDF",
+    "双语翻译",
+    "论文批注"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
   "displayName": "论文阅读",
   "description": "在 DeepSeek Harness 中逐句对照论文原文和中文译文，同步高亮、批注和提问",
   "license": "MIT",

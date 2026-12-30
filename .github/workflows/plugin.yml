@@ -1,19 +1,33 @@
-name: Check plugin package
+name: Plugin release
 on:
   workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish the checked package to GitHub Releases
+        type: boolean
+        default: false
+  push:
+    tags: ['v*.*.*']
+
 permissions:
   contents: read
+
 jobs:
   build:
-    runs-on: windows-2022
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
+    outputs:
+      tag: ${{ steps.asset.outputs.tag }}
+      package: ${{ steps.asset.outputs.package }}
+      digest: ${{ steps.asset.outputs.digest }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24'
+          package-manager-cache: false
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - run: npm test
       - name: Build and inspect package on the runner
@@ -23,11 +37,65 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $pkg = Get-Content package.json -Raw | ConvertFrom-Json
           $file = Join-Path $env:RUNNER_TEMP "$($pkg.name)-$($pkg.version).tgz"
-          $entries = tar.exe -tf $file
+          $entries = tar -tf $file
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          foreach ($item in 'LICENSE','README.md','media/overview.svg','package.json','cordis.patch.yml','dist/host.js','dist/client.js') {
+          foreach ($item in 'LICENSE','README.md','media/overview.svg','package.json','cordis.patch.yml','dist/host.js','dist/client.js','dist/worker.mjs','dist/PDFJS-LICENSE','dist/ZOD-LICENSE','dist/DSH-HOME-PATHS-LICENSE') {
             if ($entries -cnotcontains "package/$item") { throw "Missing file $item" }
           }
           if ($entries -notmatch '^package/(LICENSE|README\.md|media/overview\.svg|package\.json|cordis\.patch\.yml|dist/.+)$') { throw 'Unexpected path in package' }
           if ($entries -match '(^|/)(\.env[^/]*|\.git|\.dsh|output|node_modules)/|\.(map|pdb|exe|tgz|log|dll)$') { throw 'Unexpected files in plugin package' }
           Get-FileHash -LiteralPath $file -Algorithm SHA256 | Select-Object Hash
+      - name: Stage the checked archive
+        id: asset
+        shell: pwsh
+        run: |
+          $pkg = Get-Content package.json -Raw | ConvertFrom-Json
+          $tag = "v$($pkg.version)"
+          $name = $pkg.name
+          if ($name -cne 'dsh-essay-reader' -or $tag -notmatch '^v[0-9]+\.[0-9]+\.[0-9]+$') { throw 'Unexpected package name or version' }
+          if ($env:GITHUB_REF_TYPE -eq 'tag' -and $tag -cne $env:GITHUB_REF_NAME) { throw 'Tag and package version differ' }
+          New-Item -ItemType Directory -Path release | Out-Null
+          Copy-Item -LiteralPath "$env:RUNNER_TEMP/$name-$($pkg.version).tgz" -Destination "release/$name.tgz"
+          $digest = (Get-FileHash -LiteralPath "release/$name.tgz" -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$digest  $name.tgz" | Set-Content "release/$name.tgz.sha256" -Encoding ascii
+          "tag=$tag", "package=$name", "digest=$digest" | Add-Content $env:GITHUB_OUTPUT
+      - name: Transfer package to publisher
+        if: github.event_name == 'push' || inputs.publish
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: checked-plugin
+          path: release/
+          if-no-files-found: error
+          retention-days: 2
+
+  release:
+    needs: build
+    if: github.event_name == 'push' || (inputs.publish && github.ref_name == github.event.repository.default_branch && github.ref_type == 'branch')
+    permissions:
+      contents: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    concurrency: release-${{ needs.build.outputs.tag }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: checked-plugin
+      - name: Publish the exact tested archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PACKAGE: ${{ needs.build.outputs.package }}
+          TAG: ${{ needs.build.outputs.tag }}
+          SHA256: ${{ needs.build.outputs.digest }}
+        run: |
+          printf '%s  %s.tgz\n' "$SHA256" "$PACKAGE" | sha256sum --check -
+          url="https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/$PACKAGE.tgz"
+          printf '在 DeepSeek Harness Desktop 里并排读 PDF 和中文译文。鼠标停在哪一句，另一侧就高亮对应的句子。\n\n[下载安装包](%s) · DSH Desktop 0.4.x\n\n在「插件 → 添加插件」中粘贴以下链接，按提示完成安装。\n\n```text\n%s\n```\n\nSHA-256 · `%s`\n' "$url" "$url" "$SHA256" > notes.md
+          if [ "$GITHUB_REF_TYPE" = branch ]; then
+            existing=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$TAG" --jq '.[] | select(.ref == "refs/tags/'"$TAG"'") | .object.sha')
+            if [ -n "$existing" ] && [ "$existing" != "$GITHUB_SHA" ]; then
+              echo "::error::Existing tag points to a different commit"; exit 1
+            fi
+          fi
+          gh release create "$TAG" "$PACKAGE.tgz" "$PACKAGE.tgz.sha256" \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "dsh-EssayReader · 论文阅读 $TAG" --notes-file notes.md

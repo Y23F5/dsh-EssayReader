@@ -2,6 +2,8 @@
 
 在 DeepSeek Harness Desktop 里并排读 PDF 和中文译文。鼠标停在哪一句，另一侧就高亮对应的句子。
 
+[**下载安装包**](https://github.com/Y23F5/dsh-EssayReader/releases)　·　DSH Desktop 0.4.x
+
 ![论文原文的 four percentage points 与右侧译文的 4 个百分点同时高亮（操作示意）](./media/overview.svg)
 
 [翻译一页](#翻译一页)　·　[图表与批注](#图表与批注)　·　[保存与导出](#保存与导出)　·　[MIT](./LICENSE)
@@ -11,17 +13,19 @@
 准确率从 80% 变成 84%，作者写的是 *4%* 还是 *4 percentage points*？把鼠标移到译句上，左侧 PDF 就会亮出原句。单击固定这一对句子，点 **改译**，把译文改成「提高了 4 个百分点」，再点 **保存改译**。
 
 <details>
-<summary>安装说明 · 已有 .tgz 文件</summary>
+<summary>在 DSH Desktop 中安装</summary>
 
-适用范围为 DSH `>=0.4.0-rc.1 <0.5.0-0`。独立安装包尚未发布。
+适用范围为 DSH `>=0.4.0-rc.1 <0.5.0-0`。
 
-打开一次 Desktop，完成初始化后从应用菜单完全退出。在安装包所在目录运行以下命令，文件名以手头的包为准。
+在 [Releases](https://github.com/Y23F5/dsh-EssayReader/releases) 找到 `dsh-essay-reader.tgz`，右键复制下载链接，在 Desktop 的 **插件 → 添加插件** 中粘贴并确认。若已下载到电脑，也可以粘贴文件的完整路径。
+
+用命令行安装时，先初始化 Desktop 并从应用菜单退出，在下载目录中运行以下命令，再重新打开 Desktop。
 
 ```powershell
-dsh plugin --profile desktop add .\dsh-essay-reader-0.4.6.tgz
+dsh plugin --profile desktop add .\dsh-essay-reader.tgz
 ```
 
-重新打开 Desktop 即可。Windows 终端找不到 `dsh` 时，可改用 Desktop 安装目录下的 `resources\runtime\cli\bin\dsh.cmd`。参见 [Desktop 插件管理说明](https://github.com/deepseek-ai/deepseek-harness/blob/master/apps/desktop/README.zh.md)。
+Windows 终端找不到 `dsh` 时，可改用 Desktop 安装目录下的 `resources\runtime\cli\bin\dsh.cmd`。参见 [Desktop 插件管理说明](https://github.com/deepseek-ai/deepseek-harness/blob/master/apps/desktop/README.zh.md)。
 
 </details>
 
